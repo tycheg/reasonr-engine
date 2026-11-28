@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/ports"
@@ -24,6 +25,9 @@ func (p *Projections) Name() string { return p.ConsumerName }
 
 func (p *Projections) Deliver(ctx context.Context, u *kind.CommittedUnit, _ int, _ func(int, string) error) error {
 	s, err := p.Catalog.Schema(u.Tenant)
+	if deleted(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -44,6 +48,11 @@ func (p *Projections) Deliver(ctx context.Context, u *kind.CommittedUnit, _ int,
 	}
 	return p.Store.Apply(ctx, u.Tenant, u.Position, u.Arena, ops, u.Keys, forget)
 }
+
+// deleted reports that the tenant of a unit of work is deleted (an
+// ephemeral test tenant whose units the stream had not reached): there is
+// nothing to deliver, and the stream goes on for the other tenants.
+func deleted(err error) bool { return errors.Is(err, port.ErrUnknownTenant) }
 
 // Events is the event store.
 type Events struct {
@@ -89,6 +98,9 @@ func (f *Forgets) Deliver(ctx context.Context, u *kind.CommittedUnit, _ int, _ f
 		return nil
 	}
 	s, err := f.Catalog.Schema(u.Tenant)
+	if deleted(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

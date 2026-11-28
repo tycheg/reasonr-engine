@@ -226,3 +226,43 @@ func TestLease(t *testing.T) {
 		t.Fatal("a lease after expiry")
 	}
 }
+
+// TestDeletedTenant: the units of work of a deleted tenant (an ephemeral
+// test tenant) that the dispatcher had not delivered yet are passed over —
+// the stream goes on for the other tenants.
+func TestDeletedTenant(t *testing.T) {
+	f := newFixture(t)
+	const gone = port.Tenant("gone")
+	f.programs.Set(gone, conformance.Machine(t))
+	a := reasonr.NewArena()
+	box := f.s.Lookup("Box")
+	b, _ := f.k.NewID(context.Background(), gone, box.Ref)
+	res, err := f.k.Command(context.Background(), &kind.CommandRequest{Tenant: gone, Call: reasonr.CommandCall{
+		Entity: box.Ref, ID: b, Command: box.Method("Put").Ref, Arena: a,
+		Args:   a.Record(0, reasonr.Enum(f.s.Lookup("Kind").Ref, 0), reasonr.Int(1), reasonr.None),
+		Caller: reasonr.Caller{Kind: reasonr.CallerUser, Roles: []string{"admin"}},
+	}})
+	if err != nil || len(res.Errors) > 0 {
+		t.Fatalf("Put in the deleted tenant: %v", err)
+	}
+	res.Release()
+	if err := f.store.DropTenant(context.Background(), gone); err != nil {
+		t.Fatal(err)
+	}
+	f.programs.Remove(gone)
+	stop := run(f.dispatcher(&dispatch.Projections{ConsumerName: "projections:views", Store: f.views, Catalog: f.programs,
+		Names: map[string]bool{"BoxView": true}}))
+	defer stop()
+	pos := f.put(f.box(), 7)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		applied, _ := f.views.Applied(context.Background(), tenant)
+		if applied >= pos {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the projections stopped: %d applied, %d needed", applied, pos)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

@@ -34,6 +34,9 @@ func (c *ACL) Deliver(ctx context.Context, u *kind.CommittedUnit, only int, bury
 		return nil // a process of every bounded context ran the unit: the reactions are already in it
 	}
 	s, err := c.Catalog.Schema(u.Tenant)
+	if deleted(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
