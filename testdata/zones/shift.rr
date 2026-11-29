@@ -1,0 +1,45 @@
+# Time zones (compiler plan 0028): local days, hours and weekdays, local wall
+# times around daylight saving transitions, months.
+role admin
+
+value ShiftView
+  zone zone
+  localDay date
+  localHour int
+  weekday int
+  localStart time
+
+value Instant
+  at timestamp
+
+value Day
+  later date
+  month date
+  weekday int
+
+aggregate Shift
+  id uuid
+  zone zone
+  start timestamp
+
+  command(admin) Open(where zone, at timestamp)
+    opened(where: where, at: at)
+
+  command(admin) OpenLocal(where zone, day date, at time)
+    opened(where: where, at: day.at(at, where))
+
+  event opened(where zone, at timestamp)
+    zone = where
+    start = at
+
+  query(admin) View(shiftId Shift.Id) ShiftView
+    let s = [shiftId]
+    if s == none
+      return ShiftView(zone: zone"UTC", localDay: date"2000-01-01", localHour: -1, weekday: 0, localStart: time"00:00")
+    return ShiftView(zone: s.zone, localDay: s.start.dateIn(s.zone), localHour: s.start.hourIn(s.zone), weekday: s.start.weekdayIn(s.zone), localStart: s.start.timeIn(s.zone))
+
+  query(admin) Start(shiftId Shift.Id) Instant
+    return Instant(at: [shiftId]?.start ?? timestamp"2000-01-01T00:00:00Z")
+
+  query(admin) Calendar(day date, n int) Day
+    return Day(later: day.addMonths(n), month: day.month, weekday: day.weekday)

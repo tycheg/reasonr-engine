@@ -1,0 +1,43 @@
+let s1 = new Shift.Id
+
+test "A local day and hour in Chicago"
+  when
+    [s1].Open(where: zone"America/Chicago", at: timestamp"2026-03-08T05:30:00Z").as(admin)
+  then
+    Shift.View(shiftId: s1).as(admin).matches(localDay: date"2026-03-07", localHour: 23, weekday: 6, localStart: time"23:30")
+
+test "A weekday across midnight"
+  when
+    [s1].Open(where: zone"Asia/Tokyo", at: timestamp"2026-03-08T15:30:00Z").as(admin)
+  then
+    Shift.View(shiftId: s1).as(admin).matches(localDay: date"2026-03-09", weekday: 1, localHour: 0)
+
+test "A wall time in the spring gap moves forward"
+  when
+    [s1].OpenLocal(where: zone"America/Chicago", day: date"2026-03-08", at: time"02:30").as(admin)
+  then
+    Shift.Start(shiftId: s1).as(admin).matches(at: timestamp"2026-03-08T08:30:00Z")
+
+test "A wall time in the autumn overlap is the first instant"
+  when
+    [s1].OpenLocal(where: zone"America/Chicago", day: date"2026-11-01", at: time"01:30").as(admin)
+  then
+    Shift.Start(shiftId: s1).as(admin).matches(at: timestamp"2026-11-01T06:30:00Z")
+
+test "A wall time in summer"
+  when
+    [s1].OpenLocal(where: zone"America/Chicago", day: date"2026-07-01", at: time"09:00").as(admin)
+  then
+    Shift.Start(shiftId: s1).as(admin).matches(at: timestamp"2026-07-01T14:00:00Z")
+
+test "Months are clamped to the month's end"
+  then
+    Shift.Calendar(day: date"2026-01-31", n: 1).as(admin).matches(later: date"2026-02-28", month: date"2026-01-01", weekday: 6)
+    Shift.Calendar(day: date"2024-01-31", n: 13).as(admin).matches(later: date"2025-02-28")
+    Shift.Calendar(day: date"2026-03-15", n: -3).as(admin).matches(later: date"2025-12-15")
+
+test "UTC"
+  when
+    [s1].Open(where: zone"UTC", at: now).as(admin)
+  then
+    Shift.View(shiftId: s1).as(admin).matches(zone: zone"UTC", localDay: now.date)
