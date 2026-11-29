@@ -1,0 +1,60 @@
+let j1 = new Job.Id
+
+test "An offer expires back to searching"
+  given
+    [j1].Offer(at: now + 1h).as(admin)
+  when
+    clock(+32s)
+  then
+    Job.View(jobId: j1).as(admin).matches(status: searching)
+
+test "Finish only when confirmed"
+  given
+    [j1].Offer(at: now + 1h).as(admin)
+  when
+    [j1].Finish().as(admin)
+  then
+    error(wrongState(machine: "status", current: "offered"))
+
+test "Entering assigned runs its action"
+  given
+    [j1].Offer(at: now + 1h).as(admin)
+  when
+    [j1].Assign().as(admin)
+  then
+    Job.View(jobId: j1).as(admin).matches(status: assigned, reminders: 1)
+
+test "A reminder before pickup"
+  given
+    [j1].Offer(at: now + 1h).as(admin)
+    [j1].Assign().as(admin)
+  when
+    clock(+46m)
+  then
+    Job.View(jobId: j1).as(admin).matches(reminders: 2)
+
+test "Searching reminds every 20 seconds"
+  given
+    [j1].Open().as(admin)
+  when
+    clock(+61s)
+  then
+    Job.View(jobId: j1).as(admin).matches(status: searching, reminders: 3)
+
+test "A transition the machine does not allow"
+  given
+    [j1].Open().as(admin)
+  when
+    [j1].Jump().as(admin)
+  then
+    error(wrongTransition(machine: "status", from: "searching", next: "done"))
+
+test "No reminders once confirmed"
+  given
+    [j1].Offer(at: now + 1h).as(admin)
+    [j1].Assign().as(admin)
+    [j1].Confirm().as(admin)
+  when
+    clock(+46m)
+  then
+    Job.View(jobId: j1).as(admin).matches(status: confirmed, reminders: 1)

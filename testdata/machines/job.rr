@@ -1,0 +1,86 @@
+# State machines (compiler plan 0031): transitions, guards, timeouts, actions, match.
+
+role admin
+
+enum JobStatus
+  searching
+  offered
+  assigned
+  confirmed
+  done
+  cancelled
+
+value JobView
+  status JobStatus
+  reminders int
+
+aggregate Job
+  id uuid
+  status JobStatus
+  pickupAt timestamp
+  reminders int
+
+  machine(status, [
+    searching: [offered, assigned, cancelled],
+    offered: [searching, assigned, cancelled],
+    assigned: [confirmed, searching, cancelled],
+    confirmed: [done, cancelled],
+  ])
+  group(open, [searching, offered])
+  timeout(offered, after: 31s, go: searching)
+  timeout(assigned, at: pickupAt - 15m, run: remind())
+  timeout(searching, every: 20s, run: remind())
+
+  on enter(assigned)
+    reminded()
+
+  command(admin) Open()
+    opened()
+
+  command(admin) Offer(at timestamp)
+    offered(at: at)
+
+  command(admin) Assign()
+    assigned()
+
+  command(admin) Confirm()
+    confirmed()
+
+  @when(confirmed)
+  command(admin) Finish()
+    finished()
+
+  command(admin) Jump()
+    finished()
+
+  command remind()
+    match status
+      searching, offered, assigned
+        reminded()
+      else
+        return
+
+  event opened()
+    reminders = 0
+
+  event offered(at timestamp)
+    pickupAt = at
+    status = offered
+
+  event assigned()
+    status = assigned
+
+  event confirmed()
+    status = confirmed
+
+  event finished()
+    status = done
+
+  event reminded()
+    reminders = reminders + 1
+
+  query(admin) View(jobId Job.Id) JobView
+    let j = [jobId]
+    if j == none
+      return JobView(status: searching, reminders: -1)
+    return JobView(status: j.status, reminders: j.reminders)
