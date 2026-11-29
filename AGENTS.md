@@ -68,9 +68,9 @@ The model is available to agents over MCP (RFC §31.3.2): `POST /mcp` in test mo
 
 `reasonrd test --driver web <module>` runs the acceptance tests in a browser against a test mode server (without `--url` the engine starts it itself). `--driver api,web` runs each test through the API and through the UI places. The driver is in `reasonrd` (the web repository's `driver` package, linked by the distribution); the browser — `reasonrd web install`.
 
-- `given`, `time passes` and the answers of external systems go through the test API. `when` steps and `then` queries go through the places of the caller's apps (RFC §22.10): a screen with parameters from the step arguments, a list row, a form, inputs, submit.
+- `given`, `clock(…)` and the answers of external systems go through the test API. `when` steps and `then` queries go through the places of the caller's apps (RFC §22.10): a screen with parameters from the step arguments, a list row, a form, inputs, submit.
 - If a step has several places, the test runs k times; failures from the second run on carry `run`.
-- A `ui` failure means the place is hidden by `if`, the caller does not have it, or the row was not found. A `when` step from which the test expects errors passes when the place is hidden: the UI rightly did not allow the action.
+- A `ui` failure means the place is hidden by `visible:`, the caller does not have it, or the row was not found. A `when` step from which the test expects errors passes when the place is hidden: the UI rightly did not allow the action.
 - A step error the server returned but the UI did not show with the label `error:<name>` is a driver fault (code 2).
 - `--coverage` prints the places without steps: add a test that goes through the place.
 - `--place <place>` runs the steps of that method only through that place.
