@@ -24,7 +24,7 @@ import (
 const flagsModel = `role admin
 
 ## Tips
-feature tips "2026-11-07"
+feature tips(since: date"2026-11-07")
 
 value Card
   tip int
@@ -43,22 +43,25 @@ aggregate Order
   query(admin) Show(orderId Order.Id) Card
     return Card(tip: [orderId]?.tip ?? 0)
 
-screen NewOrder "Order"
-  Form [new Order.Id].LeaveTip "Tip" if tips
+@title("Order")
+screen NewOrder
+  Form([new Order.Id].LeaveTip, label: "Tip", visible: tips)
 
-screen Tips "Tips"
-  Form [new Order.Id].LeaveTip
+@title("Tips")
+screen Tips
+  Form([new Order.Id].LeaveTip)
 
-app(admin) Admin "Admin"
+@title("Admin")
+app(admin) Admin
   Menu
     NewOrder
-    Tips if tips
+    Tips(visible: tips)
 
+@feature(tips)
 test "Tips"
-  feature tips
   let o1 = new Order.Id
   when
-    [o1].LeaveTip(amount: 1) as admin
+    [o1].LeaveTip(amount: 1).as(admin)
 `
 
 // TestFeatures: if conditions with a feature flag in a screen and in the

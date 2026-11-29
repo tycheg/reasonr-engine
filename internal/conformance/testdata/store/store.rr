@@ -11,23 +11,24 @@ enum Kind
 
 actor Keeper
   id uuid
-  name string? personal
+  @personal name string?
   code string?
 
-  index byCode(code) unique codeTaken
+  @unique(codeTaken)
+  index byCode(code)
 
-  command(self) Join(keeperName string personal, keeperCode string?)
+  command(self) Join(@personal keeperName string, keeperCode string?)
     joined(keeperName: keeperName, keeperCode: keeperCode)
 
   command(self) Leave()
-    forget id
+    forget(id)
     left()
 
   command(self) Poke(other Keeper.Id)
     pokeSent(target: other)
-    poked(by: id) to other
+    poked(by: id, to: other)
 
-  event joined(keeperName string? personal, keeperCode string?)
+  event joined(@personal keeperName string?, keeperCode string?)
     name = keeperName
     code = keeperCode
 
@@ -55,7 +56,7 @@ aggregate Box
   command(admin) Relabel(boxKind Kind)
     relabeled(boxKind: boxKind)
     BoxView(id: BoxView.Id(id), kind: boxKind, size: 0)
-    delete [BoxView.Id(id)]
+    delete(BoxView.Id(id))
     BoxView(id: BoxView.Id(id), kind: boxKind, size: size)
 
   command(admin) Arm(delay duration)
@@ -68,11 +69,11 @@ aggregate Box
     Store.ship(boxId: id, timeout: t)
 
   command(admin) Disarm()
-    delete timer
+    cancel(timer)
     disarmed()
 
   command expire()
-    delete [BoxView.Id(id)]
+    delete(BoxView.Id(id))
     expired(at: now)
     Store.save(boxId: id)
 
@@ -82,7 +83,7 @@ aggregate Box
   ## Reading an entity by id.
   query(admin) Current(boxId Box.Id) BoxSize
     let b = [boxId]
-    if b is none
+    if b == none
       missing()
       return
     return BoxSize(size: b.size)
@@ -116,11 +117,11 @@ projection BoxView
   owner Keeper.Id?
 
   index byKind(kind, size)
-  index bySize(size desc)
+  index bySize(desc(size))
 
   query(admin) Size(boxId Box.Id) BoxSize
     let v = [BoxView.Id(boxId)]
-    if v is none
+    if v == none
       noBox()
       return
     return BoxSize(size: v.size)
@@ -137,7 +138,8 @@ external Store
 aggregate Ticket
   id sequence
 
-  command(admin) create Open()
+  @create
+  command(admin) Open()
     opened()
 
   command(admin) Issue()

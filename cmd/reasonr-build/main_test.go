@@ -24,6 +24,23 @@ func repo(t *testing.T) string {
 	return r
 }
 
+// compilerReplace replaces the compiler by its checkout when the tests run
+// in a workspace with one (GOWORK): the built server then compiles the
+// models the tests read from that checkout.
+func compilerReplace(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/tycheg/reasonr-compiler").Output()
+	if err != nil {
+		return ""
+	}
+	dir := strings.TrimSpace(string(out))
+	cache, _ := exec.Command("go", "env", "GOMODCACHE").Output()
+	if dir == "" || strings.HasPrefix(dir, strings.TrimSpace(string(cache))) {
+		return ""
+	}
+	return "  github.com/tycheg/reasonr-compiler: " + dir + "\n"
+}
+
 // manifest writes a manifest with the plugins and the replacements of the
 // repository's modules and returns its path.
 func manifest(t *testing.T, plugins, replace string) string {
@@ -37,7 +54,7 @@ plugins:
 ` + plugins + `replace:
   github.com/tycheg/reasonr-engine: ` + r + `
   github.com/tycheg/reasonr-engine/port: ` + r + `/port
-` + replace
+` + compilerReplace(t) + replace
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}

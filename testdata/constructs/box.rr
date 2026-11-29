@@ -7,7 +7,7 @@ enum Kind
 value Point
   x int
   y int
-  check x >= 0
+  check(x >= 0)
 
   sum() int
     return x + y
@@ -27,19 +27,19 @@ value BoxStats
 
 actor Keeper
   id uuid
-  name string? personal
+  @personal name string?
 
-  command(self) Join(keeperName string personal)
+  command(self) Join(@personal keeperName string)
     joined(keeperName: keeperName)
 
   command(self) Leave()
-    forget id
+    forget(id)
     left()
 
   command ping(boxId Box.Id)
     pinged(boxId: boxId)
 
-  event joined(keeperName string? personal)
+  event joined(@personal keeperName string?)
     name = keeperName
 
   event left()
@@ -83,31 +83,31 @@ aggregate Box
         break
       total = total + 1
     let i = 0
-    while i < capacity(k: kind) and not (i > 100)
+    while i < capacity(k: kind) && !(i > 100)
       i = i + 1
     for k in counts
-      if k in tags or k in items
+      if k in tags || k in items
         total = total + (counts.get(k) ?? 0)
     if "admin" in caller.roles
       total = total + abs(-1) + min(1, 2) + int("5")
     let label = "Box {kind} of {total} pcs."
     let first = items.first ?? "empty"
     let len = note?.length
-    let ok = total > 0 and kind in [small, big]
+    let ok = total > 0 && kind in [small, big]
     let p = origin.shifted(dx: total)
     if hasErrors
       return
-    filled(count: total, label: label + first, wide: ok and p.sum() > 0)
+    filled(count: total, label: label + first, wide: ok && p.sum() > 0)
     if after.size > 100
       tooMany(limit: 100)
-    boxReady(boxId: id) to owner
+    boxReady(boxId: id, to: owner)
     [owner]?.ping(boxId: id)
     let other = new Box.Id
     [other].Create(keeper: owner ?? new Keeper.Id)
 
   command expire()
-    delete timer
-    delete [BoxView.Id(id)]
+    cancel(timer)
+    delete(BoxView.Id(id))
     expired(at: now, delay: 30s * 2 - 1m)
 
   command touch()
@@ -150,25 +150,25 @@ projection BoxView
 
   query(admin) Small(top int) list<BoxRow>
     return [BoxView]
-      where kind == small and size >= top
-      sort size desc
-      limit 10
-      select BoxRow(boxId: Box.Id(id), size: size)
+      .where(kind == small && size >= top)
+      .sort(desc(size))
+      .limit(10)
+      .select(BoxRow(boxId: Box.Id(id), size: size))
 
   query(admin) Total(wanted Kind) BoxStats
     let total = 0
     let rows = [BoxView]
-      where kind == wanted
-      limit 100
+      .where(kind == wanted)
+      .limit(100)
     for r in rows
       total = total + r.size
     return BoxStats(total: total)
 
   query(admin) Orphans() list<BoxRow>
     return [BoxView]
-      where owner is none
-      limit 10
-      select BoxRow(boxId: Box.Id(id), size: size)
+      .where(owner == none)
+      .limit(10)
+      .select(BoxRow(boxId: Box.Id(id), size: size))
 
 external Store
   request save(boxId Box.Id)

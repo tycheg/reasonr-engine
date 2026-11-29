@@ -65,7 +65,7 @@ aggregate Cart
 
   query(Buyer) Card(cartId Cart.Id) CartCard
     let c = [cartId]
-    if c is none
+    if c == none
       cartNotFound()
       return
     return CartCard(items: c.items, total: c.total)

@@ -42,7 +42,8 @@ projection Uniq
   id Box.Id
   size int
 
-  index bySize(size) unique sizeTaken
+  @unique(sizeTaken)
+  index bySize(size)
 
   error sizeTaken(size int)
 
@@ -52,7 +53,7 @@ projection Free
 
   query(admin) Get(boxId Box.Id) FreeRow
     let f = [Free.Id(boxId)]
-    if f is none
+    if f == none
       missing()
       return
     return FreeRow(size: f.size)
@@ -127,19 +128,19 @@ const personalModel = `role admin
 
 actor Person
   id uuid
-  phone string? personal
+  @personal phone string?
 
-  command(self) Register(newPhone string personal)
+  command(self) Register(@personal newPhone string)
     registered(newPhone: newPhone)
     Card(id: Card.Id(id), person: id, phone: newPhone)
 
-  event registered(newPhone string? personal)
+  event registered(@personal newPhone string?)
     phone = newPhone
 
 projection Card
   id Person.Id
   person Person.Id?
-  phone string? personal(person)
+  @personal(person) phone string?
 `
 
 func init() {

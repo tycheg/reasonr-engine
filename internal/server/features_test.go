@@ -17,7 +17,7 @@ import (
 const tipsModel = `role admin
 
 ## Tips for the driver
-feature tips "2026-11-07"
+feature tips(since: date"2026-11-07")
 
 aggregate Order
   id uuid
@@ -34,18 +34,18 @@ aggregate Order
   event tipped(amount int)
     tip = amount
 
+@feature(tips)
 test "Tips"
-  feature tips
   let o1 = new Order.Id
   when
-    [o1].LeaveTip(amount: 10) as admin
+    [o1].LeaveTip(amount: 10).as(admin)
 
 test "Without the flag"
   let o1 = new Order.Id
   when
-    [o1].LeaveTip(amount: 10) as admin
+    [o1].LeaveTip(amount: 10).as(admin)
   then
-    error tipsDisabled
+    error(tipsDisabled)
 `
 
 // TestFeatureDev: reasonrd feature on|off|list|log --url rolls a flag out in

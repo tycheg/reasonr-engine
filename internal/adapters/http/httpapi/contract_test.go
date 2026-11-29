@@ -43,7 +43,7 @@ func TestContract(t *testing.T) {
 	write("api/versions/2026-11-12.json", string(v))
 	order := filepath.Join(dir, "contexts", "Ordering", "order.rr")
 	src, _ := os.ReadFile(order)
-	text := strings.Replace(string(src), "Cancel(reason string)", "Cancel(cancelReason string was reason)", 1)
+	text := strings.Replace(string(src), "Cancel(reason string)", "Cancel(@was(reason) cancelReason string)", 1)
 	text = strings.Replace(text, "orderCancelled(reason: reason, at: now)", "orderCancelled(reason: cancelReason, at: now)", 1)
 	write(filepath.Join("contexts", "Ordering", "order.rr"), text)
 	for _, f := range []string{"admin.test.rr", "ride.test.rr", "ui.test.rr", "moscow.demo.rr"} {
