@@ -147,7 +147,7 @@ func (k *Kernel) execute(ctx context.Context, interp reasonr.Interpreter, tenant
 		}
 		res.Position = pos
 		k.publish(ctx, tenant, pos, call.Now, out, call.Caller, call.Arena)
-		k.changed(ctx, tenant, pos, out)
+		k.changed(ctx, tenant, s, pos, out)
 		k.forgotten(ctx, tenant, s, out)
 		return res, nil
 	}
@@ -354,12 +354,28 @@ func (k *Kernel) Deliver(ctx context.Context, tenant port.Tenant, a *reasonr.Are
 // plan 0027). Like notifications, the signal is delivered at most once. It
 // is in the outcome's arena, as the other notifications: a hub may keep it
 // until the result is taken.
-func (k *Kernel) changed(ctx context.Context, tenant port.Tenant, pos port.Position, out *reasonr.Outcome) {
+func (k *Kernel) changed(ctx context.Context, tenant port.Tenant, s *reasonr.Schema, pos port.Position, out *reasonr.Outcome) {
 	if k.cfg.Hub == nil || out.Work == nil || len(out.Work.Entities) == 0 && len(out.Work.Projections) == 0 {
 		return
 	}
+	// The signal carries the position, then the changed types by full name,
+	// so a live screen rereads only when a type it reads changed.
 	a := out.Arena
-	n := reasonr.Notification{Args: a.Record(0, reasonr.Bigint(int64(pos))), To: a.String(kind.ChangesKey)}
+	vals := []reasonr.Value{reasonr.Bigint(int64(pos))}
+	seen := map[reasonr.TypeRef]bool{}
+	add := func(t reasonr.TypeRef) {
+		if ti := s.Type(t); ti != nil && !seen[t] {
+			seen[t] = true
+			vals = append(vals, a.String(ti.Name))
+		}
+	}
+	for i := range out.Work.Entities {
+		add(out.Work.Entities[i].Type)
+	}
+	for i := range out.Work.Projections {
+		add(out.Work.Projections[i].Projection)
+	}
+	n := reasonr.Notification{Args: a.Record(0, vals...), To: a.String(kind.ChangesKey)}
 	if err := k.cfg.Hub.Publish(ctx, tenant, a, []reasonr.Notification{n}); err != nil {
 		k.log.Warn("the change signal not passed to the hub", "tenant", string(tenant), "error", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
@@ -34,6 +35,10 @@ type State struct {
 type Data struct {
 	Position string            `json:"position,omitempty"`
 	Nodes    map[string]*State `json:"nodes"`
+	// Reads are the types the screen's live nodes read (compiler plan
+	// 0027): a change signal of other types does not reread the screen.
+	// Empty — no live node, or one whose reads are unknown.
+	Reads []string `json:"reads,omitempty"`
 }
 
 type loader struct {
@@ -83,7 +88,7 @@ func (s *Server) data(w http.ResponseWriter, r *http.Request, q *req) {
 		s.fail(w, r, l.err)
 		return
 	}
-	data, err := json.Marshal(Data{Position: positionText(l.after), Nodes: l.out})
+	data, err := json.Marshal(Data{Position: positionText(l.after), Nodes: l.out, Reads: liveReads(q.sc, sc.Nodes)})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -243,6 +248,49 @@ func methodOf(sc *reasonr.Schema, b *reasonr.UIBind) (*reasonr.TypeInfo, *reason
 		return nil, nil
 	}
 	return ti, mi
+}
+
+// liveReads is the union of the read sets of the live nodes' queries,
+// sorted; nil when a live node's query has no read set.
+func liveReads(sc *reasonr.Schema, nodes []reasonr.UINode) []string {
+	set := map[string]bool{}
+	known := true
+	var walk func([]reasonr.UINode)
+	walk = func(ns []reasonr.UINode) {
+		for i := range ns {
+			n := &ns[i]
+			if n.Bind != nil && !n.Bind.Command && isLive(n) {
+				if _, mi := methodOf(sc, n.Bind); mi != nil && len(mi.Reads) > 0 {
+					for _, t := range mi.Reads {
+						set[t] = true
+					}
+				} else {
+					known = false
+				}
+			}
+			walk(n.Children)
+		}
+	}
+	walk(nodes)
+	if !known || len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for t := range set {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isLive reports whether a node is bound with live: true.
+func isLive(n *reasonr.UINode) bool {
+	for _, p := range n.Params {
+		if p.Name == "live" && p.Value != nil && string(p.Value.Value) == "true" {
+			return true
+		}
+	}
+	return false
 }
 
 // externalOf finds an external system's query that a primitive's query
