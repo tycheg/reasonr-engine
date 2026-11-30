@@ -62,6 +62,8 @@ type Options struct {
 	// Handlers are handlers that need an executor: built at startup (the
 	// app API /app/, adapters/http/appapi). The key is the path pattern.
 	Handlers map[string]func(x kind.Executor, deps ports.EdgeDeps) http.Handler
+	// Live serves live queries (compiler plan 0027); Live.Changes nil — not.
+	Live Live
 }
 
 // TimeOffsetHeader is the scenario clock offset: "-30d", "+20s".
@@ -85,6 +87,7 @@ type Server struct {
 	codecs map[*reasonr.Schema]*codecs.Values
 	polls  *polls
 	deps   ports.EdgeDeps
+	lives  *lives // live queries; nil — none
 }
 
 var _ ports.Listener = (*Listener)(nil)
@@ -98,6 +101,9 @@ func New(x kind.Executor, deps ports.EdgeDeps, opts Options) *Server {
 		opts.PingInterval = 30 * time.Second
 	}
 	s := &Server{x: x, auth: deps.Auth, log: deps.Logger, opts: opts, codecs: map[*reasonr.Schema]*codecs.Values{}, deps: deps}
+	if opts.Live.Changes != nil {
+		s.lives = newLives(opts.Live)
+	}
 	if s.log == nil {
 		s.log = telemetry.Discard()
 	}

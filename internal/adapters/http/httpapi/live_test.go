@@ -1,0 +1,167 @@
+package httpapi_test
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	reasonr "github.com/tycheg/reasonr-compiler"
+	"github.com/tycheg/reasonr-engine/internal/adapters/auth"
+	"github.com/tycheg/reasonr-engine/internal/adapters/http/httpapi"
+	"github.com/tycheg/reasonr-engine/internal/adapters/memory"
+	"github.com/tycheg/reasonr-engine/internal/kernel"
+	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/port"
+)
+
+const liveModel = `role admin
+
+value Count
+  n int
+
+aggregate Job
+  id uuid
+  base string
+
+  command(admin) Open(at string)
+    opened(at: at)
+
+  event opened(at string)
+    base = at
+
+  query(admin) Board(at string) Count
+    let rows = [Job]
+      .where(base == at)
+      .limit(100)
+    return Count(n: rows.count)
+
+aggregate Note
+  id uuid
+  text string
+
+  command(admin) Write(body string)
+    written(body: body)
+
+  event written(body string)
+    text = body
+`
+
+// counting counts the queries an executor runs.
+type counting struct {
+	kind.Executor
+	n atomic.Int32
+}
+
+func (c *counting) Query(ctx context.Context, r *kind.QueryRequest) (*reasonr.QueryOutcome, error) {
+	c.n.Add(1)
+	return c.Executor.Query(ctx, r)
+}
+
+// stream reads the result events of a live query.
+func stream(t *testing.T, ctx context.Context, url string) <-chan string {
+	t.Helper()
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("Authorization", "Test role=admin")
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("live query: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	out := make(chan string, 16)
+	go func() {
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if d, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				out <- d
+			}
+		}
+	}()
+	return out
+}
+
+func next(t *testing.T, ch <-chan string, within time.Duration) string {
+	t.Helper()
+	select {
+	case d := <-ch:
+		return d
+	case <-time.After(within):
+		return ""
+	}
+}
+
+// TestLive: a live query streams its result, again after a change of a
+// type it reads and only then; subscribers of one query share a rerun, and
+// over the limit a subscription polls (compiler plan 0027).
+func TestLive(t *testing.T) {
+	m, err := reasonr.LoadFS(fstest.MapFS{"m.rr": {Data: []byte(liveModel)}}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mach, err := m.Build(reasonr.Options{Test: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := kernel.NewPrograms()
+	programs.Set(port.DefaultTenant, mach)
+	store := memory.NewStore(programs)
+	hub := memory.NewHub(false)
+	k, err := kernel.New(kernel.Config{Programs: programs, Store: store, Timers: store, Hub: hub, Clock: memory.NewClock(memory.DefaultNow)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &counting{Executor: k}
+	s := httpapi.New(x, ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}}},
+		httpapi.Options{AllPublic: true, Live: httpapi.Live{Changes: hub, Debounce: 20 * time.Millisecond, Poll: 100 * time.Millisecond, Max: 1}})
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	post := func(path, body string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Test role=admin")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode >= 300 {
+			t.Fatalf("POST %s: %v %v", path, err, resp)
+		}
+		resp.Body.Close()
+	}
+	one := stream(t, ctx, srv.URL+"/api/Job/Board?at=north")
+	two := stream(t, ctx, srv.URL+"/api/Job/Board?at=north")
+	if a, b := next(t, one, time.Second), next(t, two, time.Second); a != `{"n":0}` || b != `{"n":0}` {
+		t.Fatalf("first results: %q %q", a, b)
+	}
+	before := x.n.Load()
+	post("/api/Job/11111111-1111-1111-1111-111111111111/Open", `{"at":"north"}`)
+	if a, b := next(t, one, time.Second), next(t, two, time.Second); a != `{"n":1}` || b != `{"n":1}` {
+		t.Fatalf("after a change: %q %q", a, b)
+	}
+	if n := x.n.Load() - before; n != 1 {
+		t.Errorf("two subscribers of one query: %d reruns, want 1", n)
+	}
+	post("/api/Note/22222222-2222-2222-2222-222222222222/Write", `{"body":"x"}`)
+	if d := next(t, one, 200*time.Millisecond); d != "" {
+		t.Errorf("a change of another type sent %q", d)
+	}
+	// Max is 1 shared query per tenant: another query polls.
+	south := stream(t, ctx, srv.URL+"/api/Job/Board?at=south")
+	if d := next(t, south, time.Second); d != `{"n":0}` {
+		t.Fatalf("south: %q", d)
+	}
+	post("/api/Job/33333333-3333-3333-3333-333333333333/Open", `{"at":"south"}`)
+	if d := next(t, south, time.Second); d != `{"n":1}` {
+		t.Fatalf("south over the limit, polling: %q", d)
+	}
+}

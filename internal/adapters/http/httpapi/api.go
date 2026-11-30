@@ -453,6 +453,10 @@ func (s *Server) query(w http.ResponseWriter, r *http.Request, c *call) {
 		invalidFrom(w, err, "")
 		return
 	}
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		s.live(w, r, tenant, caller, a, sc, ti, mi, body)
+		return
+	}
 	out, err := s.x.Query(r.Context(), &kind.QueryRequest{Tenant: tenant, After: port.Position(after),
 		Call: reasonr.QueryCall{Type: ti.Ref, Query: mi.Ref, Args: args, Arena: a, Caller: caller}})
 	if err != nil {

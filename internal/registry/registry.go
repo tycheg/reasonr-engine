@@ -65,6 +65,9 @@ type Deps struct {
 	// UI holds the model interfaces for the app API (RFC §22); nil — no
 	// interface.
 	UI ports.UICatalog
+	// Changes is the change feed of every instance (compiler plan 0027):
+	// the HTTP ingress reruns live queries on it; nil — no live queries.
+	Changes port.ChangeFeed
 }
 
 // Component factories. A store returns a value implementing the ports it

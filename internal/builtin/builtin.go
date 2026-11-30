@@ -118,14 +118,31 @@ func (p *logPublisher) Publish(_ context.Context, msgs []port.Message) error {
 }
 
 func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
-	if err := n.Only("type", "listen", "codec", "codecs", "log", "ui", "mcp"); err != nil {
+	if err := n.Only("type", "listen", "codec", "codecs", "log", "ui", "mcp", "live"); err != nil {
 		return nil, err
 	}
 	addr, err := n.String("listen", ":8080")
 	if err != nil {
 		return nil, err
 	}
-	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers, Files: d.Files}
+	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers, Files: d.Files,
+		Live: httpapi.Live{Changes: d.Changes}}
+	// Live queries (compiler plan 0027): live: { debounce: 100ms, poll: 5s, max: 1000 }.
+	if l := n.Get("live"); l != nil {
+		if err := l.Only("debounce", "poll", "max"); err != nil {
+			return nil, err
+		}
+		var err error
+		if opts.Live.Debounce, err = l.Duration("debounce", 0); err != nil {
+			return nil, err
+		}
+		if opts.Live.Poll, err = l.Duration("poll", 0); err != nil {
+			return nil, err
+		}
+		if opts.Live.Max, err = l.Int("max", 0); err != nil {
+			return nil, err
+		}
+	}
 	// The codecs of the model API by Content-Type and Accept (plan 0021);
 	// json always. codec names one.
 	if name, err := n.String("codec", "json"); err != nil {

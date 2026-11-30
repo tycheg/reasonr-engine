@@ -259,7 +259,8 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		nhub = h
 	}
 	hub := nhub
-	changes, _ := nhub.(port.ChangeFeed)     // the change feed of every instance (plans 0027, 0029)
+	changes, _ := nhub.(port.ChangeFeed) // the change feed of every instance (plans 0027, 0029)
+	deps.Changes = changes
 	featureHub, _ := hub.(ports.FeatureHub)  // before the test mode wrapper
 	if fh, ok := hub.(ports.ForgetHub); ok { // drop cached keys on messages of other instances
 		for _, st := range stores {
