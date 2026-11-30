@@ -206,3 +206,23 @@ func (k *Kernel) scoped(ctx context.Context, interp reasonr.Interpreter, tenant 
 	args := a.End(reasonr.KindRecord, 0, a.Mark()).Record()
 	return &kind.CommandResult{Arena: a, ID: reasonr.None, Errors: []reasonr.BusinessError{{Name: "forbidden", Args: args}}}, nil
 }
+
+// Admit is the admission check of a command before it runs (compiler plan
+// 0029): the caller's scopes on the command's entity. A kind that runs
+// commands outside the kernel calls it first; a non-nil result is the
+// command's response (forbidden), and the command does not run.
+func (k *Kernel) Admit(ctx context.Context, req *kind.CommandRequest) (*kind.CommandResult, error) {
+	interp, err := k.cfg.Programs.Interpreter(req.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	call := req.Call
+	call.Caller.Tenant = string(req.Tenant)
+	call.Now = k.clock.Now(req.Tenant).Add(port.Offset(ctx))
+	if call.ID.Kind == reasonr.KindNone {
+		return nil, nil // a create command: nothing exists yet
+	}
+	return k.scoped(ctx, interp, req.Tenant, call)
+}
+
+var _ kind.Admitter = (*Kernel)(nil)

@@ -260,6 +260,14 @@ type Kernel interface {
 	Forget(ctx context.Context, tenant port.Tenant, subjects []port.SubjectRef) (port.Position, error)
 }
 
+// Admitter is a kernel that checks a command before it runs (compiler plan
+// 0029: the caller's scopes). A kind that runs commands outside the kernel
+// calls Admit first; a non-nil result is the response, and the command does
+// not run.
+type Admitter interface {
+	Admit(ctx context.Context, req *CommandRequest) (*CommandResult, error)
+}
+
 // DeliverFunc runs the ACL reactions to an event (Kernel.Deliver).
 type DeliverFunc func(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, ev reasonr.MethodRef, args reasonr.Record, key string) (*CommandResult, error)
 
