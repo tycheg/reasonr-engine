@@ -1,0 +1,38 @@
+# Optional search filters (compiler plan 0026): .filter(field: value) applies
+# only when the value is not none; a set or a list is in.
+role admin
+
+enum RideState
+  booked
+  riding
+  done
+
+value Seen
+  count int
+
+aggregate Ride
+  id uuid
+  city string
+  state RideState
+  driver string?
+
+  index byCity(city, state, driver)
+
+  command(admin) Book(at string, by string?)
+    booked(at: at, by: by)
+
+  command(admin) Start()
+    started()
+
+  event booked(at string, by string?)
+    city = at
+    driver = by
+
+  event started()
+    state = riding
+
+  query(admin) Count(inCity string?, states set<RideState>?, by string?) Seen
+    let rows = [Ride]
+      .filter(city: inCity, state: states, driver: by)
+      .limit(100)
+    return Seen(count: rows.count)
