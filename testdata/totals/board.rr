@@ -1,0 +1,45 @@
+# Page totals (compiler plan 0026): .totals(field) counts the records by
+# each value of an enumeration field under the same conditions.
+role admin
+
+enum RideState
+  booked
+  riding
+  done
+
+value Counts
+  shown int
+  booked int
+  riding int
+  done int
+
+aggregate Ride
+  id uuid
+  city string
+  state RideState
+
+  index byCity(city, state)
+
+  command(admin) Book(at string)
+    booked(at: at)
+
+  command(admin) Start()
+    started()
+
+  event booked(at string)
+    city = at
+
+  event started()
+    state = riding
+
+  query(admin) Board(inCity string, pageReq PageRequest) Counts
+    let p = [Ride]
+      .where(city == inCity)
+      .page(pageReq)
+      .totals(state)
+    return Counts(
+      shown: p.items.count,
+      booked: p.totals.get("booked") ?? 0,
+      riding: p.totals.get("riding") ?? 0,
+      done: p.totals.get("done") ?? 0,
+    )
