@@ -1,0 +1,69 @@
+# Configurable roles (compiler plan 0029): an employee's permissions are the
+# union of its roles' permissions, kept as data.
+role admin
+
+value Grants
+  permissions set<string>
+
+value Seen
+  count int
+
+aggregate Role
+  id uuid
+  name string
+  permissions set<string>
+
+  command(admin) Define(title string, grants set<string>)
+    defined(title: title, grants: grants)
+
+  event defined(title string, grants set<string>)
+    name = title
+    permissions = grants
+
+  query grantsOf(roleId Role.Id) Grants
+    let r = [roleId]
+    return Grants(permissions: r?.permissions ?? [])
+
+@configurable
+actor Employee
+  id uuid
+  roles set<Role.Id>
+
+  command(admin) Assign(to set<Role.Id>)
+    assigned(to: to)
+
+  event assigned(to set<Role.Id>)
+    roles = to
+
+  query grants(employeeId Employee.Id) Grants
+    let e = [employeeId]
+    let all set<string> = []
+    for r in e?.roles ?? []
+      for p in Role.grantsOf(roleId: r).permissions
+        all = all.with(p)
+    return Grants(permissions: all)
+
+aggregate Driver
+  id uuid
+  active bool
+
+  command(admin) Join()
+    joined()
+
+  command(Employee) Suspend()
+    suspended()
+
+  event joined()
+    active = true
+
+  event suspended()
+    active = false
+
+  query(Employee) Active() Seen
+    let rows = [Driver]
+      .limit(100)
+    let n = 0
+    for d in rows
+      if d.active
+        n = n + 1
+    return Seen(count: n)

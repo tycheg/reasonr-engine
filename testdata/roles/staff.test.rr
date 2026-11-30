@@ -1,0 +1,32 @@
+let dispatcher = new Role.Id
+let viewer = new Role.Id
+let e1 = new Employee.Id
+let d1 = new Driver.Id
+
+test "A role grants a command"
+  given
+    [dispatcher].Define(title: "Dispatcher", grants: ["Driver.Suspend", "Driver.Active"]).as(admin)
+    [e1].Assign(to: [dispatcher]).as(admin)
+    [d1].Join().as(admin)
+  when
+    [d1].Suspend().as(e1)
+  then
+    Driver.Active().as(e1).matches(count: 0)
+
+test "Without the permission a command is forbidden"
+  given
+    [viewer].Define(title: "Viewer", grants: ["Driver.Active"]).as(admin)
+    [e1].Assign(to: [viewer]).as(admin)
+    [d1].Join().as(admin)
+  when
+    [d1].Suspend().as(e1)
+  then
+    error(forbidden())
+
+test "Without the permission a query is forbidden"
+  given
+    [e1].Assign(to: []).as(admin)
+  when
+    Driver.Active().as(e1)
+  then
+    error(forbidden())

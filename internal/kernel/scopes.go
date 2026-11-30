@@ -203,8 +203,14 @@ func (k *Kernel) scoped(ctx context.Context, interp reasonr.Interpreter, tenant 
 		reasonr.PutArena(a)
 		return nil, err
 	}
-	args := a.End(reasonr.KindRecord, 0, a.Mark()).Record()
-	return &kind.CommandResult{Arena: a, ID: reasonr.None, Errors: []reasonr.BusinessError{{Name: "forbidden", Args: args}}}, nil
+	reasonr.PutArena(a)
+	return forbidden(), nil
+}
+
+// forbidden is the response of a call the admission rejects.
+func forbidden() *kind.CommandResult {
+	a := reasonr.GetArena()
+	return &kind.CommandResult{Arena: a, ID: reasonr.None, Errors: []reasonr.BusinessError{{Name: "forbidden", Args: a.Record(0)}}}
 }
 
 // Admit is the admission check of a command before it runs (compiler plan
@@ -219,6 +225,11 @@ func (k *Kernel) Admit(ctx context.Context, req *kind.CommandRequest) (*kind.Com
 	call := req.Call
 	call.Caller.Tenant = string(req.Tenant)
 	call.Now = k.clock.Now(req.Tenant).Add(port.Offset(ctx))
+	if ok, err := k.permitted(ctx, interp, req.Tenant, call.Caller, call.Arena, call.Now, call.Entity, call.Command); err != nil {
+		return nil, err
+	} else if !ok {
+		return forbidden(), nil
+	}
 	if call.ID.Kind != reasonr.KindNone {
 		if res, err := k.scoped(ctx, interp, req.Tenant, call); res != nil || err != nil {
 			return res, err

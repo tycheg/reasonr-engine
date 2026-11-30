@@ -49,6 +49,11 @@ func (k *Kernel) Command(ctx context.Context, req *kind.CommandRequest) (*kind.C
 			return nil, err
 		}
 	}
+	if ok, err := k.permitted(ctx, interp, req.Tenant, call.Caller, call.Arena, call.Now, call.Entity, call.Command); err != nil {
+		return nil, err
+	} else if !ok {
+		return forbidden(), nil
+	}
 	if res, err := k.scoped(ctx, interp, req.Tenant, call); res != nil || err != nil {
 		return res, err
 	}
