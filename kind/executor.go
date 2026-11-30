@@ -2,6 +2,8 @@ package kind
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/port"
@@ -97,3 +99,21 @@ const ChangesKey = "*changes*"
 
 // IsChange reports whether a delivered notification is a change signal.
 func IsChange(n reasonr.Notification) bool { return n.Owner == 0 }
+
+// FileStore keeps the content of uploaded files (compiler plan 0028): a
+// command takes a file by its value, a query returns it, and the API serves
+// the content by the file's identifier.
+type FileStore interface {
+	// Put stores a file of at most max bytes and returns its value.
+	Put(ctx context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error)
+	// Open returns a file's content; the caller closes it.
+	Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadCloser, reasonr.File, error)
+	// Stat returns a file's value; ErrNoFile when there is none.
+	Stat(ctx context.Context, tenant port.Tenant, id string) (reasonr.File, error)
+}
+
+// ErrNoFile: the tenant has no such file.
+var ErrNoFile = errors.New("no such file")
+
+// ErrFileTooLarge: the upload is larger than allowed.
+var ErrFileTooLarge = errors.New("the file is too large")

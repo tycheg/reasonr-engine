@@ -31,6 +31,9 @@ type Config struct {
 	// name. A projection in the State store is synchronous, in another one asynchronous.
 	Projections map[string]string
 	Events      string // the event store; "" — not stored
+	// Files is the directory of uploaded files (compiler plan 0028); "" —
+	// in memory.
+	Files string
 	// Features is the store of the feature flag state and journal (RFC
 	// §23.4); State by default.
 	Features string
@@ -175,7 +178,7 @@ func Decode(data []byte) (*Config, error) {
 	if c.Engine, err = root.String("engine", "stateless"); err != nil {
 		return nil, err
 	}
-	keys := []string{"engine", "stores", "state", "projections", "events", "bus", "integrations", "notifications",
+	keys := []string{"engine", "stores", "state", "projections", "events", "files", "bus", "integrations", "notifications",
 		"ingress", "auth", "tenants", "telemetry", "limits", "crypto", "ui", "features", "contexts", "plugins"}
 	if c.Engine != "stateless" {
 		if slices.Contains(keys, c.Engine) {
@@ -249,6 +252,9 @@ func Decode(data []byte) (*Config, error) {
 		return nil, err
 	}
 	if c.Events, err = root.String("events", ""); err != nil {
+		return nil, err
+	}
+	if c.Files, err = root.String("files", ""); err != nil {
 		return nil, err
 	}
 	if c.Events != "" {

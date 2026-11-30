@@ -1,0 +1,13 @@
+let d1 = new Driver.Id
+
+test "A command takes a file"
+  when
+    [d1].Upload(doc: file(name: "license.jpg", media: "image/jpeg", size: 1000)).as(admin)
+  then
+    Driver.License(driverId: d1).as(admin).matches(name: "license.jpg", media: "image/jpeg", size: 1000)
+
+test "A file too large"
+  when
+    [d1].Upload(doc: file(name: "big.pdf", media: "application/pdf", size: 20000000)).as(admin)
+  then
+    error(tooLarge())

@@ -1,0 +1,29 @@
+# Files (compiler plan 0028): a command takes an uploaded file, a query
+# returns it; a test makes a file without content.
+role admin
+
+value DocView
+  name string
+  media string
+  size bigint
+  license file?
+
+aggregate Driver
+  id uuid
+  license file?
+
+  command(admin) Upload(doc file)
+    if doc.size > 10000000
+      tooLarge()
+      return
+    uploaded(doc: doc)
+
+  event uploaded(doc file)
+    license = doc
+
+  error tooLarge
+
+  query(admin) License(driverId Driver.Id) DocView
+    let d = [driverId]
+    let f = d?.license
+    return DocView(name: f?.name ?? "", media: f?.media ?? "", size: f?.size ?? 0, license: f)

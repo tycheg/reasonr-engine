@@ -120,7 +120,7 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers}
+	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers, Files: d.Files}
 	// The codecs of the model API by Content-Type and Accept (plan 0021);
 	// json always. codec names one.
 	if name, err := n.String("codec", "json"); err != nil {

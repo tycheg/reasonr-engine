@@ -1,0 +1,160 @@
+// Package files keeps the content of uploaded files (compiler plan 0028):
+// in memory, or in a directory with one file and its metadata per upload.
+package files
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+
+	reasonr "github.com/tycheg/reasonr-compiler"
+
+	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/port"
+)
+
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func read(r io.Reader, max int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, kind.ErrFileTooLarge
+	}
+	return data, nil
+}
+
+// Memory keeps files in memory: tests and one process.
+type Memory struct {
+	mu    sync.Mutex
+	files map[port.Tenant]map[string]memFile
+}
+
+type memFile struct {
+	f    reasonr.File
+	data []byte
+}
+
+// NewMemory returns an empty store.
+func NewMemory() *Memory { return &Memory{files: map[port.Tenant]map[string]memFile{}} }
+
+var _ kind.FileStore = (*Memory)(nil)
+
+func (m *Memory) Put(_ context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error) {
+	data, err := read(r, max)
+	if err != nil {
+		return reasonr.File{}, err
+	}
+	f := reasonr.File{ID: newID(), Media: media, Size: int64(len(data)), Name: name}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.files[tenant] == nil {
+		m.files[tenant] = map[string]memFile{}
+	}
+	m.files[tenant][f.ID] = memFile{f: f, data: data}
+	return f, nil
+}
+
+func (m *Memory) Open(_ context.Context, tenant port.Tenant, id string) (io.ReadCloser, reasonr.File, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mf, ok := m.files[tenant][id]
+	if !ok {
+		return nil, reasonr.File{}, kind.ErrNoFile
+	}
+	return io.NopCloser(bytes.NewReader(mf.data)), mf.f, nil
+}
+
+func (m *Memory) Stat(_ context.Context, tenant port.Tenant, id string) (reasonr.File, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mf, ok := m.files[tenant][id]
+	if !ok {
+		return reasonr.File{}, kind.ErrNoFile
+	}
+	return mf.f, nil
+}
+
+// Dir keeps files in a directory: <dir>/<tenant>/<id> and <id>.json.
+type Dir struct{ Root string }
+
+var _ kind.FileStore = (*Dir)(nil)
+
+func (d *Dir) path(tenant port.Tenant, id string) (string, error) {
+	if !validID(id) {
+		return "", kind.ErrNoFile
+	}
+	t := string(tenant)
+	if t == "" || t != filepath.Base(t) || t == "." || t == ".." {
+		return "", fmt.Errorf("files: invalid tenant %q", t)
+	}
+	return filepath.Join(d.Root, t, id), nil
+}
+
+func validID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
+func (d *Dir) Put(_ context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error) {
+	data, err := read(r, max)
+	if err != nil {
+		return reasonr.File{}, err
+	}
+	f := reasonr.File{ID: newID(), Media: media, Size: int64(len(data)), Name: name}
+	p, err := d.path(tenant, f.ID)
+	if err != nil {
+		return reasonr.File{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		return reasonr.File{}, err
+	}
+	meta, _ := json.Marshal(f)
+	if err := os.WriteFile(p, data, 0o640); err != nil {
+		return reasonr.File{}, err
+	}
+	return f, os.WriteFile(p+".json", meta, 0o640)
+}
+
+func (d *Dir) Stat(_ context.Context, tenant port.Tenant, id string) (reasonr.File, error) {
+	p, err := d.path(tenant, id)
+	if err != nil {
+		return reasonr.File{}, err
+	}
+	meta, err := os.ReadFile(p + ".json")
+	if errors.Is(err, os.ErrNotExist) {
+		return reasonr.File{}, kind.ErrNoFile
+	}
+	if err != nil {
+		return reasonr.File{}, err
+	}
+	var f reasonr.File
+	return f, json.Unmarshal(meta, &f)
+}
+
+func (d *Dir) Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadCloser, reasonr.File, error) {
+	f, err := d.Stat(ctx, tenant, id)
+	if err != nil {
+		return nil, f, err
+	}
+	p, _ := d.path(tenant, id)
+	r, err := os.Open(p)
+	return r, f, err
+}

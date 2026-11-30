@@ -248,6 +248,8 @@ type KernelConfig struct {
 	// External answers external queries (compiler plan 0026); nil — they
 	// fail with unavailable(system).
 	External ExternalQuerier
+	// Files keeps uploaded files (compiler plan 0028); nil — not checked.
+	Files FileStore
 }
 
 // ExternalQuerier answers the external queries of a model (compiler plan

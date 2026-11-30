@@ -352,6 +352,9 @@ func (k *Kernel) Admit(ctx context.Context, req *kind.CommandRequest) (*kind.Com
 			return res, err
 		}
 	}
+	if res, err := k.files(ctx, interp, req.Tenant, &call); res != nil || err != nil {
+		return res, err
+	}
 	// prepare (plan 0026): its result goes into the request, so the command
 	// and its journal entry carry the prepared values.
 	if res, err := k.prepare(ctx, interp, req.Tenant, &call); res != nil || err != nil {

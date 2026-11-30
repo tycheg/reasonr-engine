@@ -44,6 +44,11 @@ type Options struct {
 	Mount map[string]http.Handler
 	// MCP is the model's MCP server at POST /mcp (RFC §31.3.2).
 	MCP bool
+	// Files keeps uploaded files (compiler plan 0028): POST /api/files and
+	// GET /api/files/{id}; nil — no file routes.
+	Files kind.FileStore
+	// MaxFile is the largest upload; 0 — 20 MB.
+	MaxFile int64
 	// Issuers are the authorization servers for the MCP protected resource
 	// metadata (/.well-known/oauth-protected-resource, RFC 9728).
 	Issuers []string
@@ -133,6 +138,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/{type}/{method}", s.route("command", s.command)) // a create command
 	mux.HandleFunc("GET /api/{type}/{method}", s.route("query", s.query))
 	mux.HandleFunc("GET /api/ws", s.route("ws", s.websocket))
+	if s.opts.Files != nil {
+		mux.HandleFunc("POST /api/files", s.route("files", s.upload))
+		mux.HandleFunc("GET /api/files/{id}", s.route("files", s.download))
+	}
 	if s.opts.LongPoll {
 		mux.HandleFunc("GET /api/poll", s.route("poll", s.poll))
 	}

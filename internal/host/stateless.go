@@ -20,6 +20,7 @@ import (
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/adapters/auth"
+	"github.com/tycheg/reasonr-engine/internal/adapters/files"
 	"github.com/tycheg/reasonr-engine/internal/adapters/memory"
 	"github.com/tycheg/reasonr-engine/internal/adapters/telemetry"
 	"github.com/tycheg/reasonr-engine/internal/bus"
@@ -230,6 +231,11 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 	}
 	e.Timers, _ = stores[cfg.State].(kind.TimerSource)
 	deps.State = main
+	if cfg.Files != "" {
+		deps.Files = &files.Dir{Root: cfg.Files}
+	} else {
+		deps.Files = files.NewMemory()
+	}
 	async, byStore, err := placeProjections(cfg, programs, stores)
 	if err != nil {
 		return nil, err
@@ -324,6 +330,7 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		Programs: programs, Store: main, Async: async, Timers: e.Timers, Hub: hub, Clock: opts.Clock,
 		Retries: cfg.Limits.Retries, ConsistencyWait: cfg.Limits.ConsistencyWait, IdempotencyTTL: cfg.Limits.IdempotencyTTL,
 		Logger: log, Metrics: metrics, OnRequests: onRequests, Features: e.Features, Contexts: cfg.Contexts,
+		Files: deps.Files,
 	}
 	if e.Requests != nil {
 		kc.External = newExternals(e.Requests.Default, e.Requests.Systems)

@@ -1,0 +1,50 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/port"
+)
+
+// TestStores: put, stat and open by tenant; another tenant, a bad id and a
+// file over the limit are refused.
+func TestStores(t *testing.T) {
+	for name, s := range map[string]kind.FileStore{"memory": NewMemory(), "dir": &Dir{Root: t.TempDir()}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f, err := s.Put(ctx, "t1", "a.txt", "text/plain", strings.NewReader("hello"), 10)
+			if err != nil || f.Size != 5 || f.Name != "a.txt" {
+				t.Fatalf("Put: %+v %v", f, err)
+			}
+			got, err := s.Stat(ctx, "t1", f.ID)
+			if err != nil || got != f {
+				t.Fatalf("Stat: %+v %v", got, err)
+			}
+			r, _, err := s.Open(ctx, "t1", f.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := io.ReadAll(r)
+			_ = r.Close()
+			if string(b) != "hello" {
+				t.Fatalf("Open: %q", b)
+			}
+			for _, c := range []struct {
+				tenant port.Tenant
+				id     string
+			}{{"t2", f.ID}, {"t1", "../../etc/passwd"}, {"t1", "ffffffffffffffffffffffffffffffff"}} {
+				if _, err := s.Stat(ctx, c.tenant, c.id); !errors.Is(err, kind.ErrNoFile) {
+					t.Errorf("Stat(%s, %s): %v", c.tenant, c.id, err)
+				}
+			}
+			if _, err := s.Put(ctx, "t1", "b.txt", "text/plain", strings.NewReader("too long text"), 5); !errors.Is(err, kind.ErrFileTooLarge) {
+				t.Errorf("a large file: %v", err)
+			}
+		})
+	}
+}

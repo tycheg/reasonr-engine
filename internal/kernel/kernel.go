@@ -79,6 +79,9 @@ type Config struct {
 	// External answers external queries (compiler plan 0026); nil — they
 	// fail with unavailable(system).
 	External kind.ExternalQuerier
+	// Files keeps uploaded files (compiler plan 0028): the file arguments of
+	// commands are checked against it; nil — not checked.
+	Files kind.FileStore
 }
 
 // features fills the caller's feature flags.

@@ -26,6 +26,8 @@ import (
 
 // Deps are the shared dependencies of factories.
 type Deps struct {
+	// Files keeps uploaded files (compiler plan 0028).
+	Files   kind.FileStore
 	Catalog kind.Catalog
 	Logger  *slog.Logger
 	Metrics port.Metrics
