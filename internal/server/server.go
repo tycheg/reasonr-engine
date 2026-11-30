@@ -510,6 +510,9 @@ func loadModels(dir string, tenants map[string]string, test bool, stderr io.Writ
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("model %s: %w", model, err)
 			}
+			if err := linkedNatives(m.Schema()); err != nil {
+				return nil, nil, nil, fmt.Errorf("model %s: %w", model, err)
+			}
 			mi = &modelInfo{name: model, model: m}
 			byName[model] = mi
 			models = append(models, mi)
@@ -556,6 +559,9 @@ func openModel(path string, tenants map[string]string, test bool) (*kernel.Progr
 		return nil, nil, fmt.Errorf("%s: the engine needs %s", path, want)
 	}
 	name := cmp.Or(m.Extension(), "base")
+	if err := linkedNatives(m.Schema()); err != nil {
+		return nil, nil, err
+	}
 	mi := &modelInfo{name: name, model: m}
 	programs := kernel.NewPrograms()
 	for tenant, model := range tenants {
@@ -567,4 +573,23 @@ func openModel(path string, tenants map[string]string, test bool) (*kernel.Progr
 	}
 	sort.Slice(mi.tenants, func(i, j int) bool { return mi.tenants[i] < mi.tenants[j] })
 	return programs, []*modelInfo{mi}, nil
+}
+
+// linkedNatives checks at start that every native function the model
+// declares is linked into this binary (compiler plan 0030).
+func linkedNatives(s *reasonr.Schema) error {
+	linked := map[string]bool{}
+	for _, n := range reasonr.LinkedNatives() {
+		linked[n] = true
+	}
+	var missing []string
+	for _, n := range s.Natives {
+		if !linked[n] {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("native functions not linked into this reasonrd: %s (link the module's native package)", strings.Join(missing, ", "))
+	}
+	return nil
 }

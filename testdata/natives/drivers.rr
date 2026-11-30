@@ -1,0 +1,43 @@
+# Native modules (compiler plan 0030): native Geo declares functions whose
+# bodies are Go code the engine links; nearby search by an indexed cell.
+role admin
+
+native Geo
+  ## The distance between two points in kilometers
+  distanceKm(lat1 float, lon1 float, lat2 float, lon2 float) float
+  ## The cell of a point: a geohash of precision characters
+  cell(lat float, lon float, precision int) string
+  ## A cell and its eight neighbors
+  ring(cell string) set<string>
+
+value Nearby
+  count int
+  nearestKm float
+
+aggregate Driver
+  id uuid
+  lat float
+  lon float
+  cell string
+
+  index byCell(cell)
+
+  command(admin) Move(toLat float, toLon float)
+    moved(toLat: toLat, toLon: toLon, at: Geo.cell(lat: toLat, lon: toLon, precision: 5))
+
+  event moved(toLat float, toLon float, at string)
+    lat = toLat
+    lon = toLon
+    cell = at
+
+  query(admin) Near(fromLat float, fromLon float) Nearby
+    let here = Geo.cell(lat: fromLat, lon: fromLon, precision: 5)
+    let rows = [Driver]
+      .where(cell in Geo.ring(cell: here))
+      .limit(100)
+    let best float = 100000.0
+    for d in rows
+      let km = Geo.distanceKm(lat1: fromLat, lon1: fromLon, lat2: d.lat, lon2: d.lon)
+      if km < best
+        best = km
+    return Nearby(count: rows.count, nearestKm: best)
