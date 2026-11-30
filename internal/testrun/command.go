@@ -47,6 +47,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	format := fl.String("format", "text", "output format: text or json")
 	verbose := fl.Bool("v", false, "print every test and its steps: errors, notifications, external requests")
 	determinism := fl.Bool("check-determinism", false, "run each command twice and compare the units of work (the memory driver)")
+	transitions := fl.Bool("transitions", false, "print the transitions of state machines no test on the memory driver went through")
 	driverList := fl.String("driver", "memory", "comma-separated drivers: memory, api, web, mobile; a test runs on them in order")
 	serverURL := fl.String("url", "", "the test mode server address for api and web; without it the server starts in process")
 	cfgPath := fl.String("config", "", "the configuration of the server in process (engine.yaml); by default everything is in memory")
@@ -92,7 +93,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	if slices.Contains(drivers, "web") {
 		defer env.Web.Close()
 	}
-	opts := Options{CheckDeterminism: *determinism, Seed: *seed}
+	opts := Options{CheckDeterminism: *determinism, Seed: *seed, Transitions: *transitions}
 	if *runRe != "" {
 		re, err := regexp.Compile(*runRe)
 		if err != nil {

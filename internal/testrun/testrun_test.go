@@ -93,3 +93,21 @@ func BenchmarkTaxi(b *testing.B) {
 		}
 	}
 }
+
+// TestTransitions: --transitions lists the transitions of state machines
+// that no test went through, and only those (compiler plan 0031).
+func TestTransitions(t *testing.T) {
+	m := load(t, testmodels.Dir("machines"), "")
+	all, err := Run(context.Background(), m, Options{Transitions: true, Run: regexp.MustCompile("^$")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(context.Background(), m, Options{Transitions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.UncoveredMoves) == 0 || len(rep.UncoveredMoves) >= len(all.UncoveredMoves) {
+		t.Fatalf("without tests %d uncovered, with them %d: %v", len(all.UncoveredMoves), len(rep.UncoveredMoves), rep.UncoveredMoves)
+	}
+	t.Logf("uncovered: %v", rep.UncoveredMoves)
+}
