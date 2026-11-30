@@ -24,12 +24,16 @@ type scopes struct {
 	now    time.Time
 	consts *reasonr.Arena // the constants of the filters
 	byType map[reasonr.TypeRef]*filter
+	held   map[string]bool // the granted scopes the caller holds; nil until read
 }
 
 // filter is the restriction of one type: deny, or conditions all rows match.
 type filter struct {
 	deny  bool
 	conds []reasonr.Cond // values in scopes.consts
+	// any are the granted scopes the caller holds, joined with ||: a row
+	// matches one group of conditions (plan 0029); nil — no restriction.
+	any [][]reasonr.Cond
 }
 
 // newScopes returns the restriction of a call, or nil when the caller's
@@ -40,7 +44,7 @@ func newScopes(interp reasonr.Interpreter, env reasonr.Env, caller reasonr.Calle
 	}
 	has := false
 	for i := range interp.Schema().Scopes {
-		if sc := &interp.Schema().Scopes[i]; sc.Actor == caller.Actor && sc.Default {
+		if sc := &interp.Schema().Scopes[i]; sc.Actor == caller.Actor {
 			has = true
 		}
 	}
@@ -56,9 +60,11 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 		return f, nil
 	}
 	var f *filter
+	var granted []*reasonr.ScopeInfo
 	for _, sc := range s.interp.Schema().ScopesFor(s.caller.Actor, t) {
 		if !sc.Default {
-			continue // granted scopes come with configurable roles
+			granted = append(granted, sc)
+			continue
 		}
 		if f == nil {
 			f = &filter{}
@@ -67,8 +73,97 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 			return nil, err
 		}
 	}
+	if len(granted) > 0 {
+		// Granted scopes (plan 0029): the caller's join with ||; holding none
+		// of them shows nothing.
+		if f == nil {
+			f = &filter{}
+		}
+		held, err := s.holds(ctx)
+		if err != nil {
+			return nil, err
+		}
+		all := false
+		for _, sc := range granted {
+			if !held[sc.Name] {
+				continue
+			}
+			g := &filter{}
+			if err := s.run(ctx, sc, g); err != nil {
+				return nil, err
+			}
+			switch {
+			case g.deny:
+			case len(g.conds) == 0:
+				all = true
+			default:
+				f.any = append(f.any, g.conds)
+			}
+		}
+		switch {
+		case all:
+			f.any = nil
+		case len(f.any) == 0:
+			f.deny = true
+		}
+	}
 	s.byType[t] = f
 	return f, nil
+}
+
+// holds reads the granted scopes the caller holds: the field scopes
+// set<string> of its grants query, if its actor is configurable.
+func (s *scopes) holds(ctx context.Context) (map[string]bool, error) {
+	if s.held != nil {
+		return s.held, nil
+	}
+	s.held = map[string]bool{}
+	sc := s.interp.Schema()
+	at := sc.Type(s.caller.Actor)
+	if at == nil || at.Grants == "" {
+		return s.held, nil
+	}
+	q := at.Method(at.Grants)
+	if q == nil {
+		return s.held, nil
+	}
+	a := s.arena
+	c := s.caller
+	c.Kind = reasonr.CallerMigration
+	out, err := s.interp.Query(ctx, reasonr.QueryCall{Type: s.caller.Actor, Query: q.Ref, Args: a.Record(0, s.caller.Subject), Arena: a, Caller: c, Now: s.now}, s.env)
+	if err != nil {
+		return nil, err
+	}
+	defer out.Release()
+	if len(out.Errors) > 0 || out.Result.Kind != reasonr.KindRecord {
+		return s.held, nil
+	}
+	if vt := sc.Type(out.Result.Type); vt != nil {
+		if f := vt.Field("scopes"); f != nil {
+			for _, v := range out.Arena.Elems(out.Arena.Elems(out.Result)[f.Ref]) {
+				s.held[out.Arena.Text(v)] = true
+			}
+		}
+	}
+	return s.held, nil
+}
+
+// matchesAny reports whether a row matches the granted scopes of f.
+func (s *scopes) matchesAny(f *filter, ra *reasonr.Arena, state, id reasonr.Value, a *reasonr.Arena) bool {
+	if f.any == nil {
+		return true
+	}
+	for _, g := range f.any {
+		conds := make([]reasonr.Cond, len(g))
+		for i, c := range g {
+			c.Value = a.Copy(s.consts, c.Value)
+			conds[i] = c
+		}
+		if storekit.Matches(ra, state, id, a, conds) {
+			return true
+		}
+	}
+	return false
 }
 
 // run runs a scope's query and joins its result to f with &&.
@@ -127,7 +222,7 @@ func (s *scopes) visible(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRe
 	if f.deny {
 		return false, nil
 	}
-	return storekit.Matches(a, state.Value(), id, a, s.where(f, a)), nil
+	return storekit.Matches(a, state.Value(), id, a, s.where(f, a)) && s.matchesAny(f, a, state.Value(), id, a), nil
 }
 
 // scopedEnv is the env of a call restricted by scopes: searches get the
@@ -150,7 +245,29 @@ func (e *scopedEnv) Find(ctx context.Context, a *reasonr.Arena, q *reasonr.FindS
 	}
 	sq := *q
 	sq.Where = append(append([]reasonr.Cond(nil), q.Where...), e.s.where(f, a)...)
-	return e.Env.Find(ctx, a, &sq)
+	rows, err := e.Env.Find(ctx, a, &sq)
+	if err != nil || f.any == nil || rows.Records.Kind != reasonr.KindList {
+		return rows, err
+	}
+	// Granted scopes join with ||, which a search cannot say: the rows of
+	// the page are filtered here, so a page may come out shorter (plan 0029).
+	m := a.Mark()
+	for _, r := range a.Elems(rows.Records) {
+		fields := a.Elems(r)
+		if len(fields) == 0 {
+			continue
+		}
+		sm := a.Mark()
+		for _, x := range fields[:len(fields)-1] {
+			a.Push(x)
+		}
+		state := a.End(reasonr.KindRecord, r.Type, sm)
+		if e.s.matchesAny(f, a, state, fields[len(fields)-1], a) {
+			a.Push(r)
+		}
+	}
+	rows.Records = a.End(reasonr.KindList, 0, m)
+	return rows, nil
 }
 
 func (e *scopedEnv) Load(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value) (reasonr.Record, uint64, bool, error) {
