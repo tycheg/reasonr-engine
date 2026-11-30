@@ -235,6 +235,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request, q *req) {
 	m := q.model.Manifest(q.app.Name, lang(r, q.model.UI(), q.app), platform(r))
 	m.Test = s.opts.Test
 	m.Map = cmp.Or(s.opts.Map, DefaultMap)
+	m.Permissions, m.PermissionGroups = q.sc.Permissions, q.sc.PermissionGroups // for PermissionTree (plan 0029)
 	for i, f := range q.sc.Features {
 		if q.caller.Features.Has(i) {
 			m.Features = append(m.Features, f.Name)
