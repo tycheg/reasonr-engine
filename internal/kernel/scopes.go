@@ -219,10 +219,18 @@ func (k *Kernel) Admit(ctx context.Context, req *kind.CommandRequest) (*kind.Com
 	call := req.Call
 	call.Caller.Tenant = string(req.Tenant)
 	call.Now = k.clock.Now(req.Tenant).Add(port.Offset(ctx))
-	if call.ID.Kind == reasonr.KindNone {
-		return nil, nil // a create command: nothing exists yet
+	if call.ID.Kind != reasonr.KindNone {
+		if res, err := k.scoped(ctx, interp, req.Tenant, call); res != nil || err != nil {
+			return res, err
+		}
 	}
-	return k.scoped(ctx, interp, req.Tenant, call)
+	// prepare (plan 0026): its result goes into the request, so the command
+	// and its journal entry carry the prepared values.
+	if res, err := k.prepare(ctx, interp, req.Tenant, &call); res != nil || err != nil {
+		return res, err
+	}
+	req.Call.Args = call.Args
+	return nil, nil
 }
 
 var _ kind.Admitter = (*Kernel)(nil)

@@ -1,4 +1,6 @@
 let z1 = new Geo.Zone.Id
+let z2 = new Geo.Zone.Id
+let r1 = new Ride.Id
 
 test "A quote reads the zone through the ACL"
   given
@@ -6,3 +8,19 @@ test "A quote reads the zone through the ACL"
   then
     Ride.Quote(zone: "dt", base: 1000).as(clerk).matches(total: 1300, zone: "Downtown")
     Ride.Quote(zone: "nowhere", base: 1000).as(clerk).matches(total: 1000, zone: "")
+
+test "prepare reads the zone before the command"
+  given
+    [z1].Define(zoneCode: "dt", title: "Downtown", extra: 300).as(admin)
+  when
+    [r1].Book(zone: "dt", base: 1000).as(clerk)
+  then
+    Ride.Fare(rideId: r1).as(clerk).matches(total: 1300)
+
+test "The command decides on the prepared value"
+  given
+    [z2].Define(zoneCode: "ap", title: "Airport", extra: 900).as(admin)
+  when
+    [r1].Book(zone: "ap", base: 1000).as(clerk)
+  then
+    error(tooExpensive())

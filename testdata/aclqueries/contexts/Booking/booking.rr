@@ -15,8 +15,23 @@ aggregate Ride
   command(clerk) Price(base int)
     priced(amount: base)
 
+  ## The fare includes the zone's surcharge, read before the unit of work
+  command(clerk) Book(zone string, base int)
+    prepare
+      let s Surcharge = surchargeOf(zone: zone)
+    if s.amount > 500
+      tooExpensive()
+      return
+    priced(amount: base + s.amount)
+
+  error tooExpensive
+
   event priced(amount int)
     fare = amount
+
+  query(clerk) Fare(rideId Ride.Id) Quote
+    let r = [rideId]
+    return Quote(total: r?.fare ?? -1, zone: "")
 
   query(clerk) Quote(zone string, base int) Quote
     let s = surchargeOf(zone: zone)

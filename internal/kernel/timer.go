@@ -40,6 +40,9 @@ func (k *Kernel) Fire(ctx context.Context, t *kind.LeasedTimer) (*kind.CommandRe
 		Caller: reasonr.Caller{Kind: reasonr.CallerTimer, Tenant: string(t.Tenant)}, Now: now, Contexts: k.cfg.Contexts,
 	}
 	k.features(t.Tenant, interp.Schema(), &call.Caller, call.Arena)
+	if res, err := k.prepare(ctx, interp, t.Tenant, &call); res != nil || err != nil {
+		return res, err
+	}
 	res, err := k.execute(ctx, interp, t.Tenant, call, "", t.ID)
 	k.timers.Add(1, outcome(res, err))
 	if err == nil {
