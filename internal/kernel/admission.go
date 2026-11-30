@@ -240,3 +240,12 @@ func (k *Kernel) grantsOf(ctx context.Context, interp reasonr.Interpreter, e rea
 	}
 	return g, nil
 }
+
+// Changed drops what the kernel cached of a change committed elsewhere
+// (kind.ChangeSink): a gateway calls it with the units its commands
+// committed, so a revoke takes effect on the next call.
+func (k *Kernel) Changed(b port.ChangeBatch) {
+	if k.admission != nil {
+		k.admission.drop(b)
+	}
+}

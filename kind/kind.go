@@ -250,6 +250,10 @@ type KernelConfig struct {
 	External ExternalQuerier
 	// Files keeps uploaded files (compiler plan 0028); nil — not checked.
 	Files FileStore
+	// Changes is the change feed of every instance: with it the kernel
+	// caches callers' grants and scope filters (compiler plan 0029); nil —
+	// they are computed per call.
+	Changes port.ChangeFeed
 }
 
 // ExternalQuerier answers the external queries of a model (compiler plan

@@ -100,6 +100,29 @@ const ChangesKey = "*changes*"
 // IsChange reports whether a delivered notification is a change signal.
 func IsChange(n reasonr.Notification) bool { return n.Owner == 0 }
 
+// ChangeOf reads a change signal: the position and the changed types.
+func ChangeOf(tenant port.Tenant, a *reasonr.Arena, n reasonr.Notification) (port.ChangeBatch, bool) {
+	if !IsChange(n) {
+		return port.ChangeBatch{}, false
+	}
+	vals := a.Elems(n.Args.Value())
+	if len(vals) == 0 {
+		return port.ChangeBatch{}, false
+	}
+	b := port.ChangeBatch{Tenant: tenant, Position: port.Position(vals[0].Int())}
+	for _, v := range vals[1:] {
+		b.Types = append(b.Types, a.Text(v))
+	}
+	return b, true
+}
+
+// ChangeSink is a kernel that hears of changes committed elsewhere at once,
+// such as a gateway's kernel of the units its commands committed: it drops
+// what it cached of them (compiler plan 0029).
+type ChangeSink interface {
+	Changed(b port.ChangeBatch)
+}
+
 // FileStore keeps the content of uploaded files (compiler plan 0028): a
 // command takes a file by its value, a query returns it, and the API serves
 // the content by the file's identifier.

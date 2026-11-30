@@ -23,6 +23,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -602,4 +603,13 @@ func (api *API) id(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, map[string]json.RawMessage{"id": b})
+}
+
+// Changes passes the inner hub's change feed on (port.ChangeFeed).
+func (h *Hub) Changes(ctx context.Context) (<-chan port.ChangeBatch, error) {
+	f, ok := h.NotificationHub.(port.ChangeFeed)
+	if !ok {
+		return nil, errors.New("testapi: the hub has no change feed")
+	}
+	return f.Changes(ctx)
 }

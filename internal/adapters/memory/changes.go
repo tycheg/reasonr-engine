@@ -43,16 +43,12 @@ func (h *Hub) dropFeed(ch chan port.ChangeBatch) {
 
 // feedChange passes a change signal to the feed subscribers; h.mu is held.
 func (h *Hub) feedChange(tenant port.Tenant, a *reasonr.Arena, n reasonr.Notification) {
-	if len(h.feeds) == 0 || !kind.IsChange(n) {
+	if len(h.feeds) == 0 {
 		return
 	}
-	vals := a.Elems(n.Args.Value())
-	if len(vals) == 0 {
+	b, ok := kind.ChangeOf(tenant, a, n)
+	if !ok {
 		return
-	}
-	b := port.ChangeBatch{Tenant: tenant, Position: port.Position(vals[0].Int())}
-	for _, v := range vals[1:] {
-		b.Types = append(b.Types, a.Text(v))
 	}
 	for _, ch := range append([]chan port.ChangeBatch(nil), h.feeds...) {
 		select {
