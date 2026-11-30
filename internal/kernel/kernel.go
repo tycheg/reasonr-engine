@@ -264,7 +264,11 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 	call.Caller.Tenant = string(req.Tenant)
 	call.Now = k.clock.Now(req.Tenant).Add(port.Offset(ctx))
 	k.features(req.Tenant, interp.Schema(), &call.Caller, call.Arena)
-	return interp.Query(ctx, call, &env{k: k, tenant: req.Tenant, schema: interp.Schema()})
+	var e reasonr.Env = &env{k: k, tenant: req.Tenant, schema: interp.Schema()}
+	if s := newScopes(interp, e, call.Caller, call.Arena, call.Now); s != nil {
+		e = &scopedEnv{Env: e, s: s}
+	}
+	return interp.Query(ctx, call, e)
 }
 
 // await waits until every asynchronous projection store of the model has

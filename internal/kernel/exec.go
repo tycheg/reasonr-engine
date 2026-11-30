@@ -49,6 +49,9 @@ func (k *Kernel) Command(ctx context.Context, req *kind.CommandRequest) (*kind.C
 			return nil, err
 		}
 	}
+	if res, err := k.scoped(ctx, interp, req.Tenant, call); res != nil || err != nil {
+		return res, err
+	}
 	start := time.Now()
 	res, err := k.execute(ctx, interp, req.Tenant, call, req.Idempotency, reasonr.None)
 	k.duration.Observe(time.Since(start).Seconds())

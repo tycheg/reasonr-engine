@@ -1,0 +1,46 @@
+let north = new Employee.Id
+let boss = new Employee.Id
+let nobody = new Employee.Id
+let d1 = new Driver.Id
+let d2 = new Driver.Id
+let d3 = new Driver.Id
+
+test "A default scope filters searches"
+  given
+    [north].Hire(at: ["north"], all: false).as(admin)
+    [boss].Hire(at: [], all: true).as(admin)
+    [d1].Join(driverName: "Ann", at: "north").as(admin)
+    [d2].Join(driverName: "Bob", at: "south").as(admin)
+    [d3].Join(driverName: "Cid", at: "north").as(admin)
+    [d3].Suspend().as(boss)
+  then
+    Driver.Count().as(north).matches(count: 1)
+    Driver.Count().as(boss).matches(count: 3)
+    Driver.Count().as(nobody).matches(count: 0)
+
+test "A record outside the scope does not exist"
+  given
+    [north].Hire(at: ["north"], all: false).as(admin)
+    [d1].Join(driverName: "Ann", at: "north").as(admin)
+    [d2].Join(driverName: "Bob", at: "south").as(admin)
+  then
+    Driver.One(driverId: d1).as(north).matches(count: 1)
+    Driver.One(driverId: d2).as(north).matches(count: 0)
+
+test "A command outside the scope is forbidden"
+  given
+    [north].Hire(at: ["north"], all: false).as(admin)
+    [d2].Join(driverName: "Bob", at: "south").as(admin)
+  when
+    [d2].Suspend().as(north)
+  then
+    error(forbidden())
+
+test "A command inside the scope runs"
+  given
+    [north].Hire(at: ["north"], all: false).as(admin)
+    [d1].Join(driverName: "Ann", at: "north").as(admin)
+  when
+    [d1].Suspend().as(north)
+  then
+    Driver.Count().as(north).matches(count: 0)

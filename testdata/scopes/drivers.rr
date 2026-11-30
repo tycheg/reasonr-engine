@@ -1,0 +1,74 @@
+# Scopes (compiler plan 0029): a default scope filters searches, hides records
+# and forbids commands outside it.
+
+role admin
+
+value EmployeeAccess
+  all bool
+  bases set<string>
+
+actor Employee
+  id uuid
+  bases set<string>
+  everything bool
+
+  command(admin) Hire(at set<string>, all bool)
+    hired(at: at, all: all)
+
+  event hired(at set<string>, all bool)
+    bases = at
+    everything = all
+
+  query access(employeeId Employee.Id) EmployeeAccess
+    let e = [employeeId]
+    if e == none
+      return EmployeeAccess(all: false, bases: [])
+    return EmployeeAccess(all: e.everything, bases: e.bases)
+
+value Seen
+  count int
+
+value DriverRow
+  name string
+  base string
+
+aggregate Driver
+  id uuid
+  name string
+  base string
+  active bool
+
+  command(admin) Join(driverName string, at string)
+    joined(driverName: driverName, at: at)
+
+  command(Employee) Suspend()
+    suspended()
+
+  event joined(driverName string, at string)
+    name = driverName
+    base = at
+    active = true
+
+  event suspended()
+    active = false
+
+  query(Employee) Count() Seen
+    let rows = [Driver].limit(100)
+    return Seen(count: rows.count)
+
+  query(Employee) One(driverId Driver.Id) Seen
+    let d = [driverId]
+    if d == none
+      return Seen(count: 0)
+    return Seen(count: 1)
+
+  query(Employee) List(pageReq PageRequest) page<DriverRow>
+    return [Driver].page(pageReq).select(DriverRow(name: name, base: base))
+
+## Employees see the drivers of their bases
+@default
+scope EmployeeDrivers(me Employee) Driver
+  let a = Employee.access(employeeId: me)
+  if a.all
+    return true
+  return base in a.bases && active
