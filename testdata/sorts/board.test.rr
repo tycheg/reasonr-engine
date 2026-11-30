@@ -1,0 +1,16 @@
+let r1 = new Ride.Id
+let r2 = new Ride.Id
+let r3 = new Ride.Id
+let r4 = new Ride.Id
+
+test "A parameter chooses the order of a search"
+  given
+    [r1].Book(at: "Austin", by: "Carol", price: 20).as(admin)
+    [r2].Book(at: "Austin", by: "Alice", price: 25).as(admin)
+    [r3].Book(at: "Austin", by: "Bob", price: 30).as(admin)
+    [r4].Book(at: "Dallas", by: "Aaron", price: 99).as(admin)
+  then
+    Ride.Board(inCity: "Austin", order: dearest).as(admin).matches(top: "Bob", count: 3)
+    Ride.Board(inCity: "Austin", order: cheapest).as(admin).matches(top: "Carol", count: 3)
+    Ride.Board(inCity: "Austin", order: byName).as(admin).matches(top: "Alice", count: 3)
+    Ride.Board(inCity: "Austin").as(admin).matches(top: "Bob", count: 3)

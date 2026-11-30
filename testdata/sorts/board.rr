@@ -1,0 +1,33 @@
+# A sort chosen by a parameter (compiler plan 0026): @sorts names the orders
+# of a query and declares the enumeration RideBoardSort; .sort(order) sorts
+# by the order its value names, and none is the top.
+role admin
+
+value Head
+  top string
+  count int
+
+aggregate Ride
+  id uuid
+  city string
+  rider string
+  fare int
+
+  index byCity(city, desc(fare))
+  index byRider(city, rider, desc(fare))
+
+  command(admin) Book(at string, by string, price int)
+    booked(at: at, by: by, price: price)
+
+  event booked(at string, by string, price int)
+    city = at
+    rider = by
+    fare = price
+
+  @sorts(dearest: [desc(fare)], cheapest: [fare], byName: [rider, desc(fare)])
+  query(admin) Board(inCity string, order RideBoardSort?) Head
+    let rides = [Ride]
+      .where(city == inCity)
+      .sort(order)
+      .limit(10)
+    return Head(top: rides.first?.rider ?? "", count: rides.count)
