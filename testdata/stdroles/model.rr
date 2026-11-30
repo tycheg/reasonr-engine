@@ -1,0 +1,51 @@
+# The standard role traits (compiler plan 0029): std.Role keeps a role's
+# permissions and granted scopes as data, std.HasRoles gives an actor its
+# roles, its own scopes and the grants query that joins them.
+role admin
+
+value Seen
+  count int
+
+aggregate Role(std.Role<admin>)
+  id uuid
+
+@configurable
+actor Employee(std.HasRoles<Role, admin>)
+  id uuid
+
+aggregate Driver
+  id uuid
+  base string
+  suspended bool
+
+  command(admin) Join(at string)
+    joined(at: at)
+
+  command(Employee) Suspend()
+    suspended()
+
+  event joined(at string)
+    base = at
+
+  event suspended()
+    suspended = true
+
+  query(Employee) Count() Seen
+    let rows = [Driver]
+      .limit(100)
+    return Seen(count: rows.count)
+
+  query(admin) Suspended() Seen
+    let rows = [Driver]
+      .limit(100)
+    let n = 0
+    for d in rows
+      if d.suspended
+        n = n + 1
+    return Seen(count: n)
+
+scope North(me Employee) Driver
+  return base == "north"
+
+scope South(me Employee) Driver
+  return base == "south"

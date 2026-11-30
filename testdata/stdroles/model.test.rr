@@ -1,0 +1,45 @@
+let dispatcher = new Role.Id
+let e1 = new Employee.Id
+let d1 = new Driver.Id
+let d2 = new Driver.Id
+
+test "A role's permissions and scopes are data"
+  given
+    [dispatcher].Define(roleName: "Dispatcher", rolePermissions: ["Driver.Count"], roleScopes: ["North"]).as(admin)
+    [d1].Join(at: "north").as(admin)
+    [d2].Join(at: "south").as(admin)
+    [e1].AssignRoles(assigned: [dispatcher]).as(admin)
+  then
+    Driver.Count().as(e1).matches(count: 1)
+
+test "An actor's own scope joins its roles' scopes"
+  given
+    [dispatcher].Define(roleName: "Dispatcher", rolePermissions: ["Driver.Count"], roleScopes: ["North"]).as(admin)
+    [d1].Join(at: "north").as(admin)
+    [d2].Join(at: "south").as(admin)
+    [e1].AssignRoles(assigned: [dispatcher]).as(admin)
+    [e1].GrantOwnScope(scope: "South").as(admin)
+  then
+    Driver.Count().as(e1).matches(count: 2)
+
+test "A granted permission admits a command"
+  given
+    [dispatcher].Define(roleName: "Dispatcher", rolePermissions: [], roleScopes: ["North"]).as(admin)
+    [dispatcher].Grant(permission: "Driver.Suspend").as(admin)
+    [d1].Join(at: "north").as(admin)
+    [e1].AssignRoles(assigned: [dispatcher]).as(admin)
+  when
+    [d1].Suspend().as(e1)
+  then
+    Driver.Suspended().as(admin).matches(count: 1)
+
+test "A revoked permission forbids a command"
+  given
+    [dispatcher].Define(roleName: "Dispatcher", rolePermissions: ["Driver.Suspend"], roleScopes: ["North"]).as(admin)
+    [dispatcher].Revoke(permission: "Driver.Suspend").as(admin)
+    [d1].Join(at: "north").as(admin)
+    [e1].AssignRoles(assigned: [dispatcher]).as(admin)
+  when
+    [d1].Suspend().as(e1)
+  then
+    error(forbidden())
