@@ -1,0 +1,32 @@
+# Text search (compiler plan 0026): an @text index is searched by word
+# prefixes, ignoring case and accents; a none term does not restrict.
+role admin
+
+value Found
+  count int
+  first string
+
+aggregate Place
+  id uuid
+  label string
+  city string
+
+  @text
+  index byLabel(label)
+
+  index byCityLabel(city, label)
+
+  command(admin) Add(title string, at string)
+    added(title: title, at: at)
+
+  event added(title string, at string)
+    label = title
+    city = at
+
+  query(admin) Search(term string?, inCity string?) Found
+    let rows = [Place]
+      .where(byLabel.matches(term))
+      .filter(city: inCity)
+      .sort(label)
+      .limit(20)
+    return Found(count: rows.count, first: rows.first?.label ?? "")

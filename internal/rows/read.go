@@ -164,6 +164,9 @@ func (m *model) query(tb *table, a *reasonr.Arena, q *reasonr.FindSpec, where []
 	}
 	pq := &port.Query{Table: &tb.port, Limit: -1}
 	for _, c := range where {
+		if c.Op == reasonr.OpMatches {
+			return nil, false, nil // text search: the rows are matched here (storekit.Matches)
+		}
 		col, kind, typ, ok := tb.col(c.Field)
 		if !ok {
 			return nil, false, nil

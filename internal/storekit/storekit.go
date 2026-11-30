@@ -79,6 +79,10 @@ func Matches(ra *reasonr.Arena, state, id reasonr.Value, a *reasonr.Arena, where
 			if reasonr.Equal(ra, v, a, c.Value) {
 				return false
 			}
+		case reasonr.OpMatches:
+			if !TextMatches(ra.Text(v), a.Text(c.Value)) {
+				return false
+			}
 		case reasonr.OpIn:
 			in := false
 			for _, x := range a.Elems(c.Value) {

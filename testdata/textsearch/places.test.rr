@@ -1,0 +1,15 @@
+let p1 = new Place.Id
+let p2 = new Place.Id
+let p3 = new Place.Id
+
+test "Words are matched by prefix, ignoring case and accents"
+  given
+    [p1].Add(title: "Café Olé, Congress Ave", at: "Austin").as(admin)
+    [p2].Add(title: "Congress Bridge", at: "Austin").as(admin)
+    [p3].Add(title: "Main Street", at: "Dallas").as(admin)
+  then
+    Place.Search(term: "cong", inCity: none).as(admin).matches(count: 2, first: "Café Olé, Congress Ave")
+    Place.Search(term: "CAFE ole", inCity: none).as(admin).matches(count: 1)
+    Place.Search(term: "congress bri", inCity: none).as(admin).matches(count: 1, first: "Congress Bridge")
+    Place.Search(term: none, inCity: "Dallas").as(admin).matches(count: 1, first: "Main Street")
+    Place.Search(term: "nowhere", inCity: none).as(admin).matches(count: 0)
