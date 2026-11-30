@@ -1,43 +1,46 @@
-# Native modules (compiler plan 0030): native Geo declares functions whose
-# bodies are Go code the engine links; nearby search by an indexed cell.
+# Native modules (compiler plan 0030): native Grid declares a type and
+# functions whose bodies are Go code the engine links; the test registers
+# them (internal/testrun). Units are found by an indexed native cell.
 role admin
 
-native Geo
-  ## The distance between two points in kilometers
-  distanceKm(lat1 float, lon1 float, lat2 float, lon2 float) float
-  ## The cell of a point: a geohash of precision characters
-  cell(lat float, lon float, precision int) string
-  ## A cell and its eight neighbors
-  ring(cell string) set<string>
+native Grid
+  ## A square of the grid: "x:y"
+  type Square
+  ## The square of a point, side units wide
+  square(x int, y int, side int) Square
+  ## The square and its eight neighbors
+  around(center Square) set<Square>
+  ## The distance between two points in grid steps
+  steps(x1 int, y1 int, x2 int, y2 int) int
 
 value Nearby
   count int
-  nearestKm float
+  nearest int
 
 aggregate Driver
   id uuid
-  lat float
-  lon float
-  cell string
+  x int
+  y int
+  at Grid.Square?
 
-  index byCell(cell)
+  index byCell(at)
 
-  command(admin) Move(toLat float, toLon float)
-    moved(toLat: toLat, toLon: toLon, at: Geo.cell(lat: toLat, lon: toLon, precision: 5))
+  command(admin) Move(toX int, toY int)
+    moved(toX: toX, toY: toY, square: Grid.square(x: toX, y: toY, side: 10))
 
-  event moved(toLat float, toLon float, at string)
-    lat = toLat
-    lon = toLon
-    cell = at
+  event moved(toX int, toY int, square Grid.Square)
+    x = toX
+    y = toY
+    at = square
 
-  query(admin) Near(fromLat float, fromLon float) Nearby
-    let here = Geo.cell(lat: fromLat, lon: fromLon, precision: 5)
+  query(admin) Near(fromX int, fromY int) Nearby
+    let here = Grid.square(x: fromX, y: fromY, side: 10)
     let rows = [Driver]
-      .where(cell in Geo.ring(cell: here))
+      .where(at in Grid.around(center: here))
       .limit(100)
-    let best float = 100000.0
+    let best = 1000000
     for d in rows
-      let km = Geo.distanceKm(lat1: fromLat, lon1: fromLon, lat2: d.lat, lon2: d.lon)
-      if km < best
-        best = km
-    return Nearby(count: rows.count, nearestKm: best)
+      let n = Grid.steps(x1: fromX, y1: fromY, x2: d.x, y2: d.y)
+      if n < best
+        best = n
+    return Nearby(count: rows.count, nearest: best)

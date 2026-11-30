@@ -45,7 +45,7 @@ type Config struct {
 	// AdmissionTTL bounds the life of a cached grant or filter in case the
 	// feed lost a batch; 0 — DefaultAdmissionTTL.
 	AdmissionTTL time.Duration
-	Clock  port.Clock           // nil — the system clock
+	Clock        port.Clock // nil — the system clock
 	// UUID issues uuid bytes (version 4); nil — cryptographically random.
 	UUID func() [16]byte
 	// Retries is how many times a command runs on version conflicts; 0 —

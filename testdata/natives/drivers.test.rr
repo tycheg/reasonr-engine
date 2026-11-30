@@ -2,10 +2,10 @@ let d1 = new Driver.Id
 let d2 = new Driver.Id
 let d3 = new Driver.Id
 
-test "Drivers in the cell and its neighbors"
+test "Drivers in the square and its neighbors"
   given
-    [d1].Move(toLat: 30.2672, toLon: -97.7431).as(admin)
-    [d2].Move(toLat: 30.2700, toLon: -97.7400).as(admin)
-    [d3].Move(toLat: 32.7767, toLon: -96.7970).as(admin)
+    [d1].Move(toX: 12, toY: 15).as(admin)
+    [d2].Move(toX: 21, toY: 9).as(admin)
+    [d3].Move(toX: 95, toY: 90).as(admin)
   then
-    Driver.Near(fromLat: 30.2680, fromLon: -97.7420).as(admin).matches(count: 2)
+    Driver.Near(fromX: 14, fromY: 14).as(admin).matches(count: 2, nearest: 3)
