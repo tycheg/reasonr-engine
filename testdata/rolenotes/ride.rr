@@ -1,0 +1,17 @@
+# Notifications to a role (compiler plan 0027): to: role(r) reaches every
+# connected user of the role.
+role dispatcher
+role clerk
+
+aggregate Ride
+  id uuid
+  city string
+
+  command(clerk) Book(at string)
+    booked(at: at)
+    newBooking(rideId: id, to: role(dispatcher))
+
+  event booked(at string)
+    city = at
+
+  notification newBooking(rideId Ride.Id)

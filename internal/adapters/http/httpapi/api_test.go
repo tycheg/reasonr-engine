@@ -294,7 +294,8 @@ func TestIdempotency(t *testing.T) {
 // TestPollAndWSAccess: only actors get notifications.
 func TestPollAndWSAccess(t *testing.T) {
 	e, _ := newEnv(t)
-	if r := e.do("GET", "/api/poll?wait=0s", admin, ""); r.status != 403 {
+	// A role gets the notifications to the role (to: role(r), compiler plan 0027).
+	if r := e.do("GET", "/api/poll?wait=0s", admin, ""); r.status != 200 {
 		t.Errorf("poll by a role: %d", r.status)
 	}
 	if r := e.do("GET", "/api/ws", as("Customer", c1), ""); r.status != http.StatusUpgradeRequired {

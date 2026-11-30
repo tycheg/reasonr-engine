@@ -34,6 +34,7 @@ type polls struct {
 type pollKey struct {
 	tenant port.Tenant
 	actor  string
+	roles  string
 }
 
 type poller struct {
@@ -54,8 +55,8 @@ type pollEntry struct {
 func newPolls(s *Server) *polls { return &polls{s: s, m: map[pollKey]*poller{}} }
 
 // get returns the actor's buffer, subscribing on the first poll.
-func (ps *polls) get(tenant port.Tenant, sc *reasonr.Schema, a *reasonr.Arena, actor reasonr.Value) (*poller, error) {
-	key := pollKey{tenant, a.Format(actor)}
+func (ps *polls) get(tenant port.Tenant, sc *reasonr.Schema, a *reasonr.Arena, actor reasonr.Value, roles []string) (*poller, error) {
+	key := pollKey{tenant, a.Format(actor), rolesKey(roles)}
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if p := ps.m[key]; p != nil {
@@ -65,7 +66,7 @@ func (ps *polls) get(tenant port.Tenant, sc *reasonr.Schema, a *reasonr.Arena, a
 		return nil, context.Canceled
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	sub, err := ps.s.x.Subscribe(ctx, tenant, a, actor)
+	sub, err := ps.s.subscribe(ctx, tenant, a, actor, roles)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -173,8 +174,8 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request, c *call) {
 	if !ok {
 		return
 	}
-	if caller.Subject.Kind == reasonr.KindNone {
-		http.Error(w, "only actors get notifications", http.StatusForbidden)
+	if caller.Subject.Kind == reasonr.KindNone && len(caller.Roles) == 0 {
+		http.Error(w, "only actors and roles get notifications", http.StatusForbidden)
 		return
 	}
 	q := r.URL.Query()
@@ -195,7 +196,7 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request, c *call) {
 		}
 		wait = min(d, PollMaxWait)
 	}
-	p, err := s.polls.get(tenant, sc, a, caller.Subject)
+	p, err := s.polls.get(tenant, sc, a, caller.Subject, caller.Roles)
 	if err != nil {
 		s.fail(w, r, c, err)
 		return

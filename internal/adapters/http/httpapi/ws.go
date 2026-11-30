@@ -57,13 +57,13 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request, c *call) {
 	if !ok {
 		return
 	}
-	if caller.Subject.Kind == reasonr.KindNone {
-		http.Error(w, "only actors get notifications", http.StatusForbidden)
+	if caller.Subject.Kind == reasonr.KindNone && len(caller.Roles) == 0 {
+		http.Error(w, "only actors and roles get notifications", http.StatusForbidden)
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	sub, err := s.x.Subscribe(ctx, tenant, a, caller.Subject)
+	sub, err := s.subscribe(ctx, tenant, a, caller.Subject, caller.Roles)
 	if err != nil {
 		s.fail(w, r, c, err)
 		return

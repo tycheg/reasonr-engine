@@ -1,0 +1,94 @@
+package httpapi
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"sync"
+
+	reasonr "github.com/tycheg/reasonr-compiler"
+
+	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/port"
+)
+
+// subscribe subscribes a caller to its actor's notifications and to the
+// notifications to each of its roles (to: role(r), compiler plan 0027): a
+// role's notifications are addressed to the role's name.
+func (s *Server) subscribe(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, actor reasonr.Value, roles []string) (kind.Subscription, error) {
+	var subs []kind.Subscription
+	add := func(to reasonr.Value) error {
+		sub, err := s.x.Subscribe(ctx, tenant, a, to)
+		if err == nil {
+			subs = append(subs, sub)
+		}
+		return err
+	}
+	if actor.Kind != reasonr.KindNone {
+		if err := add(actor); err != nil {
+			return nil, err
+		}
+	}
+	for _, r := range roles {
+		if err := add(a.String(r)); err != nil {
+			for _, sub := range subs {
+				_ = sub.Close()
+			}
+			return nil, err
+		}
+	}
+	if len(subs) == 1 {
+		return subs[0], nil
+	}
+	return merge(subs), nil
+}
+
+// rolesKey is the sorted roles of a caller, for keys.
+func rolesKey(roles []string) string {
+	r := append([]string(nil), roles...)
+	sort.Strings(r)
+	return strings.Join(r, ",")
+}
+
+// merged is several subscriptions read as one.
+type merged struct {
+	subs []kind.Subscription
+	ch   chan kind.Delivery
+	done chan struct{}
+	once sync.Once
+	wg   sync.WaitGroup
+}
+
+func merge(subs []kind.Subscription) *merged {
+	m := &merged{subs: subs, ch: make(chan kind.Delivery, 16), done: make(chan struct{})}
+	m.wg.Add(len(subs))
+	for _, sub := range subs {
+		go func() {
+			defer m.wg.Done()
+			for d := range sub.C() {
+				select {
+				case m.ch <- d:
+				case <-m.done:
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		m.wg.Wait()
+		close(m.ch)
+	}()
+	return m
+}
+
+func (m *merged) C() <-chan kind.Delivery { return m.ch }
+
+func (m *merged) Close() error {
+	m.once.Do(func() {
+		close(m.done)
+		for _, sub := range m.subs {
+			_ = sub.Close()
+		}
+	})
+	return nil
+}

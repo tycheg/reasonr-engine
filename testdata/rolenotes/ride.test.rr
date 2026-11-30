@@ -1,0 +1,7 @@
+let r1 = new Ride.Id
+
+test "A booking notifies the dispatchers"
+  when
+    [r1].Book(at: "Austin").as(clerk)
+  then
+    notification(newBooking(rideId: r1), to: role(dispatcher))
