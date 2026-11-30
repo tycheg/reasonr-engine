@@ -93,6 +93,9 @@ func (h *Hub) Publish(ctx context.Context, tenant port.Tenant, a *reasonr.Arena,
 	h.mu.Lock()
 	if j := h.logs[tenant]; j != nil {
 		for _, n := range ns {
+			if kind.IsChange(n) {
+				continue // a change signal is not a model notification
+			}
 			j.notes = append(j.notes, reasonr.Notification{Owner: n.Owner, Name: n.Name,
 				Args: j.a.Copy(a, n.Args.Value()).Record(), To: j.a.Copy(a, n.To)})
 		}

@@ -383,3 +383,30 @@ func TestOpenAPIDump(t *testing.T) {
 		}
 	}
 }
+
+// TestChangeSignals: a client that asks for change signals (?changes=1)
+// gets {"change": position} after a unit of work changes records (compiler
+// plan 0027); one that does not ask gets only notifications (TestTaxiFlow).
+func TestChangeSignals(t *testing.T) {
+	e, _ := newEnv(t)
+	ws := "ws" + strings.TrimPrefix(e.srv.URL, "http") + "/api/ws?changes=1"
+	read, closeWS, err := httpapi.DialWebSocket(context.Background(), ws, http.Header{"Authorization": {admin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeWS()
+	e.ok(e.do("POST", "/api/Driver/"+d1+"/Register", admin, `{"driverName":"John","driverCar":`+car+`}`))
+	msg := make(chan []byte, 1)
+	go func() {
+		b, _ := read()
+		msg <- b
+	}()
+	select {
+	case b := <-msg:
+		if !strings.HasPrefix(string(b), `{"change":`) {
+			t.Fatalf("WebSocket: %s", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WebSocket: no change signal")
+	}
+}

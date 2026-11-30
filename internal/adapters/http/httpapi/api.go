@@ -377,6 +377,14 @@ func (s *Server) notification(b []byte, sc *reasonr.Schema, a *reasonr.Arena, n 
 // AppendNotification appends a notification {"name": …, "type": …,
 // "args": {…}} in canonical JSON.
 func AppendNotification(b []byte, codec *codecs.Values, a *reasonr.Arena, n reasonr.Notification) ([]byte, error) {
+	if kind.IsChange(n) {
+		// A change signal (compiler plan 0027): {"change": position}.
+		pos := int64(0)
+		if vals := a.Elems(n.Args.Value()); len(vals) == 1 {
+			pos = vals[0].Int()
+		}
+		return append(strconv.AppendInt(append(b, `{"change":`...), pos, 10), '}'), nil
+	}
 	sc := codec.Schema()
 	ti := sc.Type(n.Owner)
 	if ti == nil || int(n.Name) >= len(ti.Methods) {

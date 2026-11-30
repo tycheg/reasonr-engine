@@ -15,7 +15,10 @@ import (
 // subscribe subscribes a caller to its actor's notifications and to the
 // notifications to each of its roles (to: role(r), compiler plan 0027): a
 // role's notifications are addressed to the role's name.
-func (s *Server) subscribe(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, actor reasonr.Value, roles []string) (kind.Subscription, error) {
+//
+// With changes, it also subscribes to the tenant's change signals (compiler
+// plan 0027): a client that shows live screens asks for them (?changes=1).
+func (s *Server) subscribe(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, actor reasonr.Value, roles []string, changes bool) (kind.Subscription, error) {
 	var subs []kind.Subscription
 	add := func(to reasonr.Value) error {
 		sub, err := s.x.Subscribe(ctx, tenant, a, to)
@@ -29,7 +32,11 @@ func (s *Server) subscribe(ctx context.Context, tenant port.Tenant, a *reasonr.A
 			return nil, err
 		}
 	}
-	for _, r := range roles {
+	keys := append([]string(nil), roles...)
+	if changes {
+		keys = append(keys, kind.ChangesKey)
+	}
+	for _, r := range keys {
 		if err := add(a.String(r)); err != nil {
 			for _, sub := range subs {
 				_ = sub.Close()

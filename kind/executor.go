@@ -88,3 +88,12 @@ type Delivery struct {
 	Notification reasonr.Notification
 	Arena        *reasonr.Arena
 }
+
+// ChangesKey is the recipient of the tenant's change signals (compiler plan
+// 0027): after a unit of work changes records, the engine sends a
+// notification with Owner 0 and the position as the only argument to this
+// key, and live screens reread their data.
+const ChangesKey = "*changes*"
+
+// IsChange reports whether a delivered notification is a change signal.
+func IsChange(n reasonr.Notification) bool { return n.Owner == 0 }

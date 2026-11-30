@@ -63,7 +63,7 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request, c *call) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	sub, err := s.subscribe(ctx, tenant, a, caller.Subject, caller.Roles)
+	sub, err := s.subscribe(ctx, tenant, a, caller.Subject, caller.Roles, r.URL.Query().Get("changes") == "1")
 	if err != nil {
 		s.fail(w, r, c, err)
 		return

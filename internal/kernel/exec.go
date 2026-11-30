@@ -144,6 +144,7 @@ func (k *Kernel) execute(ctx context.Context, interp reasonr.Interpreter, tenant
 		}
 		res.Position = pos
 		k.publish(ctx, tenant, pos, call.Now, out, call.Caller, call.Arena)
+		k.changed(ctx, tenant, pos, out)
 		k.forgotten(ctx, tenant, s, out)
 		return res, nil
 	}
@@ -344,4 +345,18 @@ func (k *Kernel) Deliver(ctx context.Context, tenant port.Tenant, a *reasonr.Are
 		return res, err
 	}
 	return k.execute(ctx, interp, tenant, call, key, reasonr.None)
+}
+
+// changed signals the tenant's live screens that records changed (compiler
+// plan 0027). Like notifications, the signal is delivered at most once.
+func (k *Kernel) changed(ctx context.Context, tenant port.Tenant, pos port.Position, out *reasonr.Outcome) {
+	if k.cfg.Hub == nil || out.Work == nil || len(out.Work.Entities) == 0 && len(out.Work.Projections) == 0 {
+		return
+	}
+	a := reasonr.GetArena()
+	defer reasonr.PutArena(a)
+	n := reasonr.Notification{Args: a.Record(0, reasonr.Bigint(int64(pos))), To: a.String(kind.ChangesKey)}
+	if err := k.cfg.Hub.Publish(ctx, tenant, a, []reasonr.Notification{n}); err != nil {
+		k.log.Warn("the change signal not passed to the hub", "tenant", string(tenant), "error", err)
+	}
 }

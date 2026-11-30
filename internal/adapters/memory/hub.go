@@ -52,7 +52,7 @@ func (h *Hub) Publish(_ context.Context, tenant port.Tenant, a *reasonr.Arena, n
 		if n.To.Kind == reasonr.KindNone {
 			continue
 		}
-		if h.journal {
+		if h.journal && !kind.IsChange(n) {
 			h.sent = append(h.sent, Sent{Tenant: tenant, Notification: copyNotification(h.log, a, n)})
 		}
 		for _, sub := range h.subs[tenant][a.Hash(n.To)] {
