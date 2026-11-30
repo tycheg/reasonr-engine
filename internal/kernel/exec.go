@@ -351,13 +351,14 @@ func (k *Kernel) Deliver(ctx context.Context, tenant port.Tenant, a *reasonr.Are
 }
 
 // changed signals the tenant's live screens that records changed (compiler
-// plan 0027). Like notifications, the signal is delivered at most once.
+// plan 0027). Like notifications, the signal is delivered at most once. It
+// is in the outcome's arena, as the other notifications: a hub may keep it
+// until the result is taken.
 func (k *Kernel) changed(ctx context.Context, tenant port.Tenant, pos port.Position, out *reasonr.Outcome) {
 	if k.cfg.Hub == nil || out.Work == nil || len(out.Work.Entities) == 0 && len(out.Work.Projections) == 0 {
 		return
 	}
-	a := reasonr.GetArena()
-	defer reasonr.PutArena(a)
+	a := out.Arena
 	n := reasonr.Notification{Args: a.Record(0, reasonr.Bigint(int64(pos))), To: a.String(kind.ChangesKey)}
 	if err := k.cfg.Hub.Publish(ctx, tenant, a, []reasonr.Notification{n}); err != nil {
 		k.log.Warn("the change signal not passed to the hub", "tenant", string(tenant), "error", err)
