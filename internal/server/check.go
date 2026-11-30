@@ -21,6 +21,7 @@ func checkCommand(args []string, stdout, stderr io.Writer) int {
 	cfgPath := fs.String("config", "engine.yaml", "the engine configuration")
 	format := fs.String("format", "text", "output format: text or json")
 	test := fs.Bool("test", false, "the server's test mode (reasonrd --test): integration fakes, KMS memory")
+	plans := fs.Bool("plans", false, "print the plan each store builds every index by (stores.<name>.plans)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -97,6 +98,16 @@ func checkCommand(args []string, stdout, stderr io.Writer) int {
 	case "text":
 		for _, p := range problems {
 			fmt.Fprintln(stdout, p.Text(*cfgPath))
+		}
+		if *plans {
+			lines, err := check.Plans(cfg, models)
+			if err != nil {
+				fmt.Fprintf(stderr, "reasonrd: %v\n", err)
+				return 1
+			}
+			for _, l := range lines {
+				fmt.Fprintln(stdout, l)
+			}
 		}
 	default:
 		fmt.Fprintf(stderr, "reasonrd: unknown format %q\n", *format)

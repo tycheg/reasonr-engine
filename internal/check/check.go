@@ -145,6 +145,7 @@ func Check(cfg *config.Config, models map[string]*reasonr.Model, opts Options) [
 	}
 	c.integrations(systemRoles, opts)
 	c.personal(models, opts)
+	c.plans(models)
 	c.ui()
 	uses := map[string][]reasonr.PrimitiveUse{}
 	for name, m := range models {

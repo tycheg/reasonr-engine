@@ -36,8 +36,11 @@ import (
 
 func init() {
 	registry.RegisterStore("memory", func(n *config.Node, d registry.Deps) (any, error) {
-		if err := n.Only("type"); err != nil {
+		if err := n.Only("type", "plans"); err != nil {
 			return nil, err
+		}
+		if _, err := port.ParsePlans(n); err != nil { // memory keeps no physical plans
+			return nil, fmt.Errorf("memory: %w", err)
 		}
 		if d.KMS != nil {
 			return memory.NewStoreKMS(d.Catalog, d.KMS), nil

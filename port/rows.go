@@ -49,6 +49,9 @@ type Table struct {
 	Indexes    []Index
 	// Personal: rows have personal values (the sealed and subjects columns).
 	Personal bool
+	// Marks are the type's semantic annotations (compiler plan 0026):
+	// recent, append, large; Plans.For considers them after the index's.
+	Marks []string
 	// Ordered: the order of the key columns and the id is the model's, so
 	// the store may sort by them.
 	Ordered bool
@@ -72,6 +75,11 @@ type Index struct {
 	Unique bool
 	// Text: an @text index of one ColWords column, searched by words.
 	Text bool
+	// Source is the index's name in the model (byCell), and Marks its
+	// semantic annotations (recent, Geo.near): Plans.For chooses its plan
+	// by them (compiler plan 0026).
+	Source string
+	Marks  []string
 }
 
 // Layout is a model's storage layout: what the store creates and checks.

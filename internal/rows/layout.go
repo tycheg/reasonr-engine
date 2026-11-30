@@ -80,6 +80,16 @@ func (m *model) layout(name string) (*port.Layout, error) {
 	return l, nil
 }
 
+// Layout is the store layout of a model's schema, as a rows store creates
+// it; reasonrd check --plans reads the indexes from it.
+func Layout(s *reasonr.Schema, name string) (*port.Layout, error) {
+	m, err := newModel(s)
+	if err != nil {
+		return nil, err
+	}
+	return m.layout(name)
+}
+
 // table returns the layout of a type.
 func (m *model) table(t reasonr.TypeRef) (*table, error) {
 	if t == 0 || int(t) > len(m.tables) || m.tables[t-1] == nil {
@@ -138,13 +148,13 @@ func personalFields(ti *reasonr.TypeInfo) bool {
 
 func layout(s *reasonr.Schema, ti *reasonr.TypeInfo) (*table, error) {
 	t := &table{ti: ti, byPath: map[string]int{},
-		port: port.Table{Type: ti.Name, Projection: ti.Kind == reasonr.TypeProjection, Ordered: true, Personal: personalFields(ti)}}
+		port: port.Table{Type: ti.Name, Projection: ti.Kind == reasonr.TypeProjection, Ordered: true, Personal: personalFields(ti), Marks: ti.Marks}}
 	t.port.ID = kindOf(s, reasonr.Type{Kind: reasonr.KindID, Ref: ti.Ref})
 	if t.port.ID == port.ColOpaque {
 		t.port.Ordered = false
 	}
 	for _, in := range ti.Indexes {
-		ix := port.Index{Name: Snake(in.Name), Unique: in.Unique}
+		ix := port.Index{Name: Snake(in.Name), Unique: in.Unique, Source: in.Name, Marks: in.Marks}
 		if in.Text && len(in.Keys) == 1 {
 			col, err := t.wordsColumn(s, in.Keys[0].Field)
 			if err != nil {
