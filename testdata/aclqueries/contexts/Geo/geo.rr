@@ -1,0 +1,27 @@
+role admin
+
+value ZoneInfo
+  name string
+  surcharge int
+
+aggregate Zone
+  id uuid
+  code string
+  name string
+  surcharge int
+
+  index byCode(code)
+
+  command(admin) Define(zoneCode string, title string, extra int)
+    defined(zoneCode: zoneCode, title: title, extra: extra)
+
+  event defined(zoneCode string, title string, extra int)
+    code = zoneCode
+    name = title
+    surcharge = extra
+
+  ## The zone by its code; a private query: only Geo and its ACLs call it
+  query byCodeOf(zone string) ZoneInfo
+    let found = [Zone].where(code == zone).limit(1)
+    let z = found.first
+    return ZoneInfo(name: z?.name ?? "", surcharge: z?.surcharge ?? 0)

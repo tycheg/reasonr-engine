@@ -1,0 +1,23 @@
+role clerk
+
+value Quote
+  total int
+  zone string
+
+value Surcharge
+  name string
+  amount int
+
+aggregate Ride
+  id uuid
+  fare int
+
+  command(clerk) Price(base int)
+    priced(amount: base)
+
+  event priced(amount int)
+    fare = amount
+
+  query(clerk) Quote(zone string, base int) Quote
+    let s = surchargeOf(zone: zone)
+    return Quote(total: base + s.amount, zone: s.name)

@@ -1,0 +1,8 @@
+let z1 = new Geo.Zone.Id
+
+test "A quote reads the zone through the ACL"
+  given
+    [z1].Define(zoneCode: "dt", title: "Downtown", extra: 300).as(admin)
+  then
+    Ride.Quote(zone: "dt", base: 1000).as(clerk).matches(total: 1300, zone: "Downtown")
+    Ride.Quote(zone: "nowhere", base: 1000).as(clerk).matches(total: 1000, zone: "")

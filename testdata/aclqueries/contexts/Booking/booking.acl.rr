@@ -1,0 +1,5 @@
+acl Geo
+  ## The surcharge of a zone, as Booking knows it
+  query surchargeOf(zone string) Surcharge
+    let z = Geo.Zone.byCodeOf(zone: zone)
+    return Surcharge(name: z.name, amount: z.surcharge)
