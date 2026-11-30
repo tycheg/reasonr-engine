@@ -38,6 +38,13 @@ type Config struct {
 	Async  map[string]kind.ProjectionStore
 	Timers kind.TimerSource     // nil — timers do not run (Fire is not available)
 	Hub    kind.NotificationHub // nil — notifications to other actors are not delivered
+	// Changes is the change feed: with it the kernel caches the grants and
+	// scope filters of callers between calls (compiler plan 0029); nil —
+	// they are computed per call.
+	Changes port.ChangeFeed
+	// AdmissionTTL bounds the life of a cached grant or filter in case the
+	// feed lost a batch; 0 — DefaultAdmissionTTL.
+	AdmissionTTL time.Duration
 	Clock  port.Clock           // nil — the system clock
 	// UUID issues uuid bytes (version 4); nil — cryptographically random.
 	UUID func() [16]byte
@@ -125,6 +132,8 @@ type Kernel struct {
 	mu     sync.Mutex
 	placed map[*reasonr.Schema][]kind.ProjectionStore // by TypeRef-1: nil — synchronous
 
+	admission *admission // nil — no cache
+
 	commands  port.Counter
 	duration  port.Histogram
 	conflicts port.Counter
@@ -151,7 +160,8 @@ func New(cfg Config) (*Kernel, error) {
 	if cfg.UUID == nil {
 		cfg.UUID = randomUUID
 	}
-	k := &Kernel{cfg: cfg, log: cfg.Logger, clock: cfg.Clock, placed: map[*reasonr.Schema][]kind.ProjectionStore{}}
+	k := &Kernel{cfg: cfg, log: cfg.Logger, clock: cfg.Clock, placed: map[*reasonr.Schema][]kind.ProjectionStore{},
+		admission: newAdmission(cfg.Changes, cfg.AdmissionTTL, time.Now)}
 	if k.log == nil {
 		k.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -282,7 +292,7 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 		return out, nil
 	}
 	var e reasonr.Env = &env{k: k, tenant: req.Tenant, schema: interp.Schema()}
-	if s := newScopes(interp, e, call.Caller, call.Arena, call.Now); s != nil {
+	if s := k.newScopes(interp, req.Tenant, e, call.Caller, call.Arena, call.Now); s != nil {
 		e = &scopedEnv{Env: e, s: s}
 	}
 	return interp.Query(ctx, call, e)

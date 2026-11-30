@@ -10,47 +10,22 @@ import (
 )
 
 // permitted checks a call of a configurable actor (compiler plan 0029): a
-// public method is admitted when its name ("Context.Type.Method") is in the
-// actor's effective permissions, which the actor's grants query gives. The
-// access in parentheses is checked by the interpreter as for any actor.
+// public method is admitted when the actor's effective permissions, which
+// its grants query gives, hold its path or a group with it. The access in
+// parentheses is checked by the interpreter as for any actor.
 func (k *Kernel) permitted(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, caller reasonr.Caller, a *reasonr.Arena,
 	now time.Time, t reasonr.TypeRef, m reasonr.MethodRef) (bool, error) {
 	if caller.Kind != reasonr.CallerUser && caller.Kind != reasonr.CallerTest || caller.Actor == 0 {
 		return true, nil
 	}
 	s := interp.Schema()
-	at := s.Type(caller.Actor)
 	ti := s.Type(t)
-	if at == nil || at.Grants == "" || ti == nil || int(m) >= len(ti.Methods) || !ti.Methods[m].Public {
+	if ti == nil || int(m) >= len(ti.Methods) || !ti.Methods[m].Public {
 		return true, nil
 	}
-	q := at.Method(at.Grants)
-	if q == nil {
-		return false, nil
+	g, err := k.grantsOf(ctx, interp, &env{k: k, tenant: tenant, schema: s}, tenant, caller, a, now)
+	if err != nil || g == nil {
+		return g == nil && err == nil, err
 	}
-	args := a.Record(0, caller.Subject)
-	c := caller
-	c.Kind = reasonr.CallerMigration // the grants query is private
-	out, err := interp.Query(ctx, reasonr.QueryCall{Type: caller.Actor, Query: q.Ref, Args: args, Arena: a, Caller: c, Now: now},
-		&env{k: k, tenant: tenant, schema: s})
-	if err != nil {
-		return false, err
-	}
-	defer out.Release()
-	if len(out.Errors) > 0 || out.Result.Kind != reasonr.KindRecord {
-		return false, nil
-	}
-	vt := s.Type(out.Result.Type)
-	if vt == nil {
-		return false, nil
-	}
-	f := vt.Field("permissions")
-	if f == nil {
-		return false, nil
-	}
-	held := map[string]bool{}
-	for _, p := range out.Arena.Elems(out.Arena.Elems(out.Result)[f.Ref]) {
-		held[out.Arena.Text(p)] = true
-	}
-	return s.Permits(held, ti, &ti.Methods[m]), nil
+	return s.Permits(g.perms, ti, &ti.Methods[m]), nil
 }

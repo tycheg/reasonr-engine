@@ -17,20 +17,24 @@ import (
 // caller's actor type once, with the unrestricted env, and keeps the
 // result: nothing, everything, or conditions with their constants.
 type scopes struct {
+	k      *Kernel
+	tenant port.Tenant
 	interp reasonr.Interpreter
 	env    reasonr.Env // the unrestricted env the scope queries read with
 	caller reasonr.Caller
 	arena  *reasonr.Arena // holds the caller's subject
 	now    time.Time
-	consts *reasonr.Arena // the constants of the filters
 	byType map[reasonr.TypeRef]*filter
 	held   map[string]bool // the granted scopes the caller holds; nil until read
+	reads  []string        // the read sets of the queries run for the filter being built
 }
 
-// filter is the restriction of one type: deny, or conditions all rows match.
+// filter is the restriction of one type: deny, or conditions all rows
+// match. It does not change once built, so the admission cache shares it.
 type filter struct {
-	deny  bool
-	conds []reasonr.Cond // values in scopes.consts
+	consts *reasonr.Arena // the constants of the conditions
+	deny   bool
+	conds  []reasonr.Cond // values in consts
 	// any are the granted scopes the caller holds, joined with ||: a row
 	// matches one group of conditions (plan 0029); nil — no restriction.
 	any [][]reasonr.Cond
@@ -38,7 +42,7 @@ type filter struct {
 
 // newScopes returns the restriction of a call, or nil when the caller's
 // actor type has no scopes.
-func newScopes(interp reasonr.Interpreter, env reasonr.Env, caller reasonr.Caller, a *reasonr.Arena, now time.Time) *scopes {
+func (k *Kernel) newScopes(interp reasonr.Interpreter, tenant port.Tenant, env reasonr.Env, caller reasonr.Caller, a *reasonr.Arena, now time.Time) *scopes {
 	if caller.Kind != reasonr.CallerUser && caller.Kind != reasonr.CallerTest || caller.Actor == 0 {
 		return nil
 	}
@@ -51,7 +55,7 @@ func newScopes(interp reasonr.Interpreter, env reasonr.Env, caller reasonr.Calle
 	if !has {
 		return nil
 	}
-	return &scopes{interp: interp, env: env, caller: caller, arena: a, now: now, byType: map[reasonr.TypeRef]*filter{}}
+	return &scopes{k: k, tenant: tenant, interp: interp, env: env, caller: caller, arena: a, now: now, byType: map[reasonr.TypeRef]*filter{}}
 }
 
 // of returns the filter of type t, or nil when t is not restricted.
@@ -59,6 +63,30 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 	if f, ok := s.byType[t]; ok {
 		return f, nil
 	}
+	cache := s.k.admission
+	key, cached := cache.key(s.interp.Schema(), s.tenant, s.caller, s.arena)
+	var token uint64
+	if cached {
+		if f, ok := cache.filter(filterKey{key, t}); ok {
+			s.byType[t] = f
+			return f, nil
+		}
+		token, cached = cache.begin()
+	}
+	s.reads = nil
+	f, err := s.build(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if cached {
+		cache.putFilter(filterKey{key, t}, f, s.reads, token)
+	}
+	s.byType[t] = f
+	return f, nil
+}
+
+// build runs the scopes of type t for the caller.
+func (s *scopes) build(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 	var f *filter
 	var granted []*reasonr.ScopeInfo
 	for _, sc := range s.interp.Schema().ScopesFor(s.caller.Actor, t) {
@@ -67,7 +95,7 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 			continue
 		}
 		if f == nil {
-			f = &filter{}
+			f = &filter{consts: reasonr.NewArena()}
 		}
 		if err := s.run(ctx, sc, f); err != nil {
 			return nil, err
@@ -77,7 +105,7 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 		// Granted scopes (plan 0029): the caller's join with ||; holding none
 		// of them shows nothing.
 		if f == nil {
-			f = &filter{}
+			f = &filter{consts: reasonr.NewArena()}
 		}
 		held, err := s.holds(ctx)
 		if err != nil {
@@ -88,7 +116,7 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 			if !held[sc.Name] {
 				continue
 			}
-			g := &filter{}
+			g := &filter{consts: f.consts}
 			if err := s.run(ctx, sc, g); err != nil {
 				return nil, err
 			}
@@ -107,7 +135,6 @@ func (s *scopes) of(ctx context.Context, t reasonr.TypeRef) (*filter, error) {
 			f.deny = true
 		}
 	}
-	s.byType[t] = f
 	return f, nil
 }
 
@@ -117,33 +144,14 @@ func (s *scopes) holds(ctx context.Context) (map[string]bool, error) {
 	if s.held != nil {
 		return s.held, nil
 	}
-	s.held = map[string]bool{}
-	sc := s.interp.Schema()
-	at := sc.Type(s.caller.Actor)
-	if at == nil || at.Grants == "" {
-		return s.held, nil
-	}
-	q := at.Method(at.Grants)
-	if q == nil {
-		return s.held, nil
-	}
-	a := s.arena
-	c := s.caller
-	c.Kind = reasonr.CallerMigration
-	out, err := s.interp.Query(ctx, reasonr.QueryCall{Type: s.caller.Actor, Query: q.Ref, Args: a.Record(0, s.caller.Subject), Arena: a, Caller: c, Now: s.now}, s.env)
+	g, err := s.k.grantsOf(ctx, s.interp, s.env, s.tenant, s.caller, s.arena, s.now)
 	if err != nil {
 		return nil, err
 	}
-	defer out.Release()
-	if len(out.Errors) > 0 || out.Result.Kind != reasonr.KindRecord {
-		return s.held, nil
-	}
-	if vt := sc.Type(out.Result.Type); vt != nil {
-		if f := vt.Field("scopes"); f != nil {
-			for _, v := range out.Arena.Elems(out.Arena.Elems(out.Result)[f.Ref]) {
-				s.held[out.Arena.Text(v)] = true
-			}
-		}
+	s.held = map[string]bool{}
+	if g != nil {
+		s.held = g.scopes
+		s.reads = append(s.reads, g.reads...)
 	}
 	return s.held, nil
 }
@@ -156,7 +164,7 @@ func (s *scopes) matchesAny(f *filter, ra *reasonr.Arena, state, id reasonr.Valu
 	for _, g := range f.any {
 		conds := make([]reasonr.Cond, len(g))
 		for i, c := range g {
-			c.Value = a.Copy(s.consts, c.Value)
+			c.Value = a.Copy(f.consts, c.Value)
 			conds[i] = c
 		}
 		if storekit.Matches(ra, state, id, a, conds) {
@@ -181,8 +189,8 @@ func (s *scopes) run(ctx context.Context, sc *reasonr.ScopeInfo, f *filter) erro
 		f.deny = true
 		return nil
 	}
-	if s.consts == nil {
-		s.consts = reasonr.NewArena()
+	if ti := s.interp.Schema().Type(sc.Type); ti != nil && int(sc.Query) < len(ti.Methods) {
+		s.reads = append(s.reads, ti.Methods[sc.Query].Reads...)
 	}
 	vals := out.Arena.Elems(out.Result)
 	switch vals[0].Int() {
@@ -191,9 +199,9 @@ func (s *scopes) run(ctx context.Context, sc *reasonr.ScopeInfo, f *filter) erro
 		for _, c := range sc.Conds {
 			v := vals[c.Const+1]
 			if v.Kind == reasonr.KindNone && c.Op == reasonr.OpIn {
-				v = s.consts.End(reasonr.KindSet, 0, s.consts.Mark())
+				v = f.consts.End(reasonr.KindSet, 0, f.consts.Mark())
 			} else {
-				v = s.consts.Copy(out.Arena, v)
+				v = f.consts.Copy(out.Arena, v)
 			}
 			f.conds = append(f.conds, reasonr.Cond{Field: c.Field, Op: c.Op, Value: v})
 		}
@@ -207,7 +215,7 @@ func (s *scopes) run(ctx context.Context, sc *reasonr.ScopeInfo, f *filter) erro
 func (s *scopes) where(f *filter, a *reasonr.Arena) []reasonr.Cond {
 	out := make([]reasonr.Cond, len(f.conds))
 	for i, c := range f.conds {
-		c.Value = a.Copy(s.consts, c.Value)
+		c.Value = a.Copy(f.consts, c.Value)
 		out[i] = c
 	}
 	return out
@@ -302,7 +310,7 @@ func (e *scopedEnv) History(ctx context.Context, a *reasonr.Arena, t reasonr.Typ
 // It returns nil when the command may run.
 func (k *Kernel) scoped(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, call reasonr.CommandCall) (*kind.CommandResult, error) {
 	e := &env{k: k, tenant: tenant, schema: interp.Schema()}
-	s := newScopes(interp, e, call.Caller, call.Arena, call.Now)
+	s := k.newScopes(interp, tenant, e, call.Caller, call.Arena, call.Now)
 	if s == nil || call.Event {
 		return nil, nil
 	}

@@ -36,6 +36,7 @@ var (
 	_ ports.ForgetHub      = (*Hub)(nil)
 	_ ports.FeatureHub     = (*Hub)(nil)
 	_ ports.Listening      = (*Hub)(nil)
+	_ port.ChangeFeed      = (*Hub)(nil)
 )
 
 // The first byte of a message on the link.
@@ -113,6 +114,14 @@ func (h *Hub) Publish(ctx context.Context, tenant port.Tenant, a *reasonr.Arena,
 		}
 	}
 	return nil
+}
+
+// Changes subscribes to the change signals of every instance (port.ChangeFeed).
+func (h *Hub) Changes(ctx context.Context) (<-chan port.ChangeBatch, error) {
+	if err := h.start(ctx); err != nil {
+		return nil, err
+	}
+	return h.local.Changes(ctx)
 }
 
 // Subscribe subscribes to an actor's notifications (port.NotificationHub).

@@ -355,7 +355,26 @@ func (k *Kernel) Deliver(ctx context.Context, tenant port.Tenant, a *reasonr.Are
 // is in the outcome's arena, as the other notifications: a hub may keep it
 // until the result is taken.
 func (k *Kernel) changed(ctx context.Context, tenant port.Tenant, s *reasonr.Schema, pos port.Position, out *reasonr.Outcome) {
-	if k.cfg.Hub == nil || out.Work == nil || len(out.Work.Entities) == 0 && len(out.Work.Projections) == 0 {
+	if out.Work == nil || len(out.Work.Entities) == 0 && len(out.Work.Projections) == 0 {
+		return
+	}
+	if k.admission != nil {
+		// This instance's own change drops its cached admission at once;
+		// the feed brings the change to the other instances.
+		b := port.ChangeBatch{Tenant: tenant, Position: pos}
+		for i := range out.Work.Entities {
+			if ti := s.Type(out.Work.Entities[i].Type); ti != nil {
+				b.Types = append(b.Types, ti.Name)
+			}
+		}
+		for i := range out.Work.Projections {
+			if ti := s.Type(out.Work.Projections[i].Projection); ti != nil {
+				b.Types = append(b.Types, ti.Name)
+			}
+		}
+		k.admission.drop(b)
+	}
+	if k.cfg.Hub == nil {
 		return
 	}
 	// The signal carries the position, then the changed types by full name,

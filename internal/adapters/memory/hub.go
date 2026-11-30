@@ -23,6 +23,7 @@ type Hub struct {
 	sent    []Sent
 	forgets []func(port.Tenant, []port.SubjectRef)
 	flags   []func() // subscribers to feature flag rollout changes
+	feeds   []chan port.ChangeBatch
 }
 
 var (
@@ -52,6 +53,7 @@ func (h *Hub) Publish(_ context.Context, tenant port.Tenant, a *reasonr.Arena, n
 		if n.To.Kind == reasonr.KindNone {
 			continue
 		}
+		h.feedChange(tenant, a, n)
 		if h.journal && !kind.IsChange(n) {
 			h.sent = append(h.sent, Sent{Tenant: tenant, Notification: copyNotification(h.log, a, n)})
 		}

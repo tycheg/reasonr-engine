@@ -259,6 +259,7 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		nhub = h
 	}
 	hub := nhub
+	changes, _ := nhub.(port.ChangeFeed) // the change feed of every instance (plans 0027, 0029)
 	featureHub, _ := hub.(ports.FeatureHub)  // before the test mode wrapper
 	if fh, ok := hub.(ports.ForgetHub); ok { // drop cached keys on messages of other instances
 		for _, st := range stores {
@@ -330,7 +331,7 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		Programs: programs, Store: main, Async: async, Timers: e.Timers, Hub: hub, Clock: opts.Clock,
 		Retries: cfg.Limits.Retries, ConsistencyWait: cfg.Limits.ConsistencyWait, IdempotencyTTL: cfg.Limits.IdempotencyTTL,
 		Logger: log, Metrics: metrics, OnRequests: onRequests, Features: e.Features, Contexts: cfg.Contexts,
-		Files: deps.Files,
+		Files: deps.Files, Changes: changes,
 	}
 	if e.Requests != nil {
 		kc.External = newExternals(e.Requests.Default, e.Requests.Systems)
