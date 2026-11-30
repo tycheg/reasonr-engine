@@ -1,0 +1,52 @@
+# Traits (compiler plan 0030): members included into aggregates, generic
+# traits, Self, nested traits and an overridden rule.
+role admin
+
+value ColorRow
+  name string
+  archived bool
+
+trait Archivable
+  archived bool
+
+  command(admin) Archive()
+    if archived
+      alreadyArchived()
+      return
+    archivedSet(flag: true)
+
+  command(admin) Restore()
+    archivedSet(flag: false)
+
+  event archivedSet(flag bool)
+    archived = flag
+
+  error alreadyArchived
+
+trait Named
+  name string
+
+  command(admin) Rename(to string)
+    if !valid(text: to)
+      badName()
+      return
+    renamed(to: to)
+
+  event renamed(to string)
+    name = to
+
+  error badName
+
+  rule valid(text string) bool
+    return text != ""
+
+trait Catalog<Row>(Archivable, Named)
+  query(admin) Details(itemId Self.Id) Row
+    let x = [itemId]
+    return Row(name: x?.name ?? "", archived: x?.archived ?? false)
+
+aggregate Color(Catalog<ColorRow>)
+  id uuid
+
+  rule valid(text string) bool
+    return text.length >= 3

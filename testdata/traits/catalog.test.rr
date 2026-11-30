@@ -1,0 +1,23 @@
+let c = new Color.Id
+
+test "Traits give the members"
+  given
+    [c].Rename(to: "Ruby").as(admin)
+  when
+    [c].Archive().as(admin)
+  then
+    Color.Details(itemId: c).as(admin).matches(name: "Ruby", archived: true)
+
+test "The aggregate overrides a trait's rule"
+  when
+    [c].Rename(to: "ab").as(admin)
+  then
+    error(badName())
+
+test "A trait's error"
+  given
+    [c].Archive().as(admin)
+  when
+    [c].Archive().as(admin)
+  then
+    error(alreadyArchived())
