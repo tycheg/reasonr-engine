@@ -3,20 +3,20 @@
 role admin
 
 value Grants
-  permissions set<string>
-  scopes set<string>
+  permissions set<Permission>
+  scopes set<Scope>
 
 value Seen
   count int
 
 aggregate Role
   id uuid
-  scopes set<string>
+  scopes set<Scope>
 
-  command(admin) Define(grants set<string>)
+  command(admin) Define(grants set<Scope>)
     defined(grants: grants)
 
-  event defined(grants set<string>)
+  event defined(grants set<Scope>)
     scopes = grants
 
   query grantsOf(roleId Role.Id) Grants
@@ -36,11 +36,11 @@ actor Employee
 
   query grants(employeeId Employee.Id) Grants
     let e = [employeeId]
-    let held set<string> = []
+    let held set<Scope> = []
     for r in e?.roles ?? []
       for s in Role.grantsOf(roleId: r).scopes
         held = held.with(s)
-    return Grants(permissions: ["Driver.Count"], scopes: held)
+    return Grants(permissions: [Driver.Count], scopes: held)
 
 aggregate Driver
   id uuid

@@ -5,7 +5,7 @@ let d1 = new Driver.Id
 
 test "A role grants a command"
   given
-    [dispatcher].Define(title: "Dispatcher", grants: ["Driver.Suspend", "Driver.Active"]).as(admin)
+    [dispatcher].Define(title: "Dispatcher", grants: [Driver.Suspend, Driver.Active]).as(admin)
     [e1].Assign(to: [dispatcher]).as(admin)
     [d1].Join().as(admin)
   when
@@ -15,7 +15,7 @@ test "A role grants a command"
 
 test "Without the permission a command is forbidden"
   given
-    [viewer].Define(title: "Viewer", grants: ["Driver.Active"]).as(admin)
+    [viewer].Define(title: "Viewer", grants: [Driver.Active]).as(admin)
     [e1].Assign(to: [viewer]).as(admin)
     [d1].Join().as(admin)
   when

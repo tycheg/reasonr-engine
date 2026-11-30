@@ -3,7 +3,7 @@
 role admin
 
 value Grants
-  permissions set<string>
+  permissions set<Permission>
 
 value Seen
   count int
@@ -11,12 +11,12 @@ value Seen
 aggregate Role
   id uuid
   name string
-  permissions set<string>
+  permissions set<Permission>
 
-  command(admin) Define(title string, grants set<string>)
+  command(admin) Define(title string, grants set<Permission>)
     defined(title: title, grants: grants)
 
-  event defined(title string, grants set<string>)
+  event defined(title string, grants set<Permission>)
     name = title
     permissions = grants
 
@@ -37,7 +37,7 @@ actor Employee
 
   query grants(employeeId Employee.Id) Grants
     let e = [employeeId]
-    let all set<string> = []
+    let all set<Permission> = []
     for r in e?.roles ?? []
       for p in Role.grantsOf(roleId: r).permissions
         all = all.with(p)

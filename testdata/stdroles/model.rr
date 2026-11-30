@@ -49,3 +49,6 @@ scope North(me Employee) Driver
 
 scope South(me Employee) Driver
   return base == "south"
+
+## A group of permissions: holding it holds each of them.
+permissions(DriverAdmin, [Driver.Suspend, Driver.Count])

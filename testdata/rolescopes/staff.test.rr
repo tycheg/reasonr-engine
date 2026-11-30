@@ -8,8 +8,8 @@ let d3 = new Driver.Id
 
 test "Granted scopes join with or"
   given
-    [north].Define(grants: ["North"]).as(admin)
-    [vips].Define(grants: ["Vip"]).as(admin)
+    [north].Define(grants: [North]).as(admin)
+    [vips].Define(grants: [Vip]).as(admin)
     [d1].Join(at: "north", isVip: false).as(admin)
     [d2].Join(at: "south", isVip: true).as(admin)
     [d3].Join(at: "south", isVip: false).as(admin)
@@ -19,7 +19,7 @@ test "Granted scopes join with or"
 
 test "One granted scope"
   given
-    [north].Define(grants: ["North"]).as(admin)
+    [north].Define(grants: [North]).as(admin)
     [d1].Join(at: "north", isVip: false).as(admin)
     [d2].Join(at: "south", isVip: true).as(admin)
     [e1].Assign(to: [north]).as(admin)
@@ -28,7 +28,7 @@ test "One granted scope"
 
 test "A scope of everything"
   given
-    [all].Define(grants: ["Everyone"]).as(admin)
+    [all].Define(grants: [Everyone]).as(admin)
     [d1].Join(at: "north", isVip: false).as(admin)
     [d2].Join(at: "south", isVip: true).as(admin)
     [e1].Assign(to: [all]).as(admin)

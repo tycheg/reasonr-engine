@@ -48,11 +48,9 @@ func (k *Kernel) permitted(ctx context.Context, interp reasonr.Interpreter, tena
 	if f == nil {
 		return false, nil
 	}
-	want := ti.Name + "." + ti.Methods[m].Name
+	held := map[string]bool{}
 	for _, p := range out.Arena.Elems(out.Arena.Elems(out.Result)[f.Ref]) {
-		if out.Arena.Text(p) == want {
-			return true, nil
-		}
+		held[out.Arena.Text(p)] = true
 	}
-	return false, nil
+	return s.Permits(held, ti, &ti.Methods[m]), nil
 }
