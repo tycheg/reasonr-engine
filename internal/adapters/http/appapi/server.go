@@ -7,6 +7,7 @@
 package appapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,11 +42,18 @@ type Options struct {
 	Proxy string
 	// OIDC is sign-in through OIDC (ingress.ui.auth.oidc); nil — not configured.
 	OIDC *OIDC
+	// Map is the tile source of Map primitives (ingress.ui.map, plan 0033);
+	// nil — OpenStreetMap's tiles (DefaultMap).
+	Map *reasonr.MapTiles
 	// MaxBody is the largest request body; 0 — 1 MB.
 	MaxBody int64
 	// Now is the clock for layout expressions; nil — time.Now.
 	Now func() time.Time
 }
+
+// DefaultMap is OpenStreetMap's tile server: fit for development and small
+// loads under its usage policy; production sets ingress.ui.map.
+var DefaultMap = &reasonr.MapTiles{Tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", Attribution: "© OpenStreetMap contributors"}
 
 // OIDC holds the sign-in settings: authorization code and PKCE.
 type OIDC struct {
@@ -226,6 +234,7 @@ func lang(r *http.Request, ui *reasonr.UI, app *reasonr.UIApp) string {
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request, q *req) {
 	m := q.model.Manifest(q.app.Name, lang(r, q.model.UI(), q.app), platform(r))
 	m.Test = s.opts.Test
+	m.Map = cmp.Or(s.opts.Map, DefaultMap)
 	for i, f := range q.sc.Features {
 		if q.caller.Features.Has(i) {
 			m.Features = append(m.Features, f.Name)

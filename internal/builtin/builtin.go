@@ -30,6 +30,8 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/registry"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
+
+	reasonr "github.com/tycheg/reasonr-compiler"
 )
 
 func init() {
@@ -196,8 +198,25 @@ func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
 	if n == nil {
 		return opts, nil
 	}
-	if err := n.Only("dir", "proxy", "auth"); err != nil {
+	if err := n.Only("dir", "proxy", "auth", "map"); err != nil {
 		return opts, err
+	}
+	if m := n.Get("map"); m != nil {
+		if err := m.Only("tiles", "attribution"); err != nil {
+			return opts, err
+		}
+		tiles := &reasonr.MapTiles{}
+		var err error
+		if tiles.Tiles, err = m.String("tiles", ""); err != nil {
+			return opts, err
+		}
+		if tiles.Attribution, err = m.String("attribution", ""); err != nil {
+			return opts, err
+		}
+		if tiles.Tiles == "" {
+			return opts, fmt.Errorf("ui.map: tiles is needed: a URL with {z}, {x} and {y}")
+		}
+		opts.Map = tiles
 	}
 	var err error
 	if opts.Dir, err = n.String("dir", ""); err != nil {
