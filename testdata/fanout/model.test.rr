@@ -11,3 +11,25 @@ test "A fan-out runs a command on each row of the query"
   then
     Unit.Notified(atBase: "north").as(admin).matches(count: 150)
     Unit.Notified(atBase: "south").as(admin).matches(count: 0)
+
+test "A fan-out's progress comes back page by page"
+  given
+    for i in range(150)
+      [new Unit.Id].Join(at: "north").as(admin)
+    [a1].Broadcast(body: "hi", atBase: "north").as(admin)
+  when
+    clock(+1s)
+  then
+    Announcement.Started(announcementId: a1).as(admin).matches(count: 150)
+    Unit.Notified(atBase: "north").as(admin).matches(count: 150)
+
+test "A cancelled fan-out stops"
+  given
+    for i in range(150)
+      [new Unit.Id].Join(at: "north").as(admin)
+    [a1].Broadcast(body: "hi", atBase: "north").as(admin)
+    [a1].Stop().as(admin)
+  when
+    clock(+1s)
+  then
+    Unit.Notified(atBase: "north").as(admin).matches(count: 0)

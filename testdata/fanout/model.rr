@@ -51,11 +51,36 @@ aggregate Unit
 aggregate Announcement
   id uuid
   text string
+  run Fanout.Id?
+  started int
 
   command(admin) Publish(body string, atBase string)
     published(body: body)
     if atBase != ""
       fanout(over: Unit.offline(atBase: atBase), run: deliver(text: body))
 
+  ## A fan-out whose run is kept, so it can be cancelled
+  command(admin) Broadcast(body string, atBase string)
+    let r = fanout(over: Unit.offline(atBase: atBase), run: deliver(text: body))
+    broadcast(body: body, r: r)
+
+  command(admin) Stop()
+    if run != none
+      cancelFanout(run)
+
+  ## The rows a run has started, page by page (plan 0027)
+  command fanoutProgress(fanoutId Fanout.Id, done int, failed int)
+    progressed(done: done)
+
   event published(body string)
     text = body
+
+  event broadcast(body string, r Fanout.Id)
+    text = body
+    run = r
+
+  event progressed(done int)
+    started = done
+
+  query(admin) Started(announcementId Announcement.Id) Seen
+    return Seen(count: [announcementId]?.started ?? 0)
