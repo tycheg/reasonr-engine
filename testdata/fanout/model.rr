@@ -1,0 +1,61 @@
+# A fan-out (compiler plan 0027): fanout(over:, run:) pages a query and runs
+# a command on each row's record, each in its own unit of work.
+role admin
+
+value UnitRow
+  unitId Unit.Id
+
+value Seen
+  count int
+
+aggregate Unit
+  id uuid
+  base string
+  online bool
+  notices int
+
+  index byBase(base, online)
+
+  command(admin) Join(at string)
+    joined(at: at)
+
+  command deliver(text string)
+    delivered()
+
+  event joined(at string)
+    base = at
+
+  event delivered()
+    notices = notices + 1
+
+  query offline(atBase string, pageReq PageRequest) page<UnitRow>
+    return [Unit]
+      .where(base == atBase && online == false)
+      .page(pageReq)
+      .select(UnitRow(unitId: id))
+
+  query(admin) Notified(atBase string) Seen
+    let first = [Unit]
+      .where(base == atBase)
+      .page(pageRequest(size: 100))
+    let second = [Unit]
+      .where(base == atBase)
+      .page(pageRequest(size: 100, cursor: first.next))
+    let n = 0
+    for u in first.items
+      n = n + u.notices
+    for u in second.items
+      n = n + u.notices
+    return Seen(count: n)
+
+aggregate Announcement
+  id uuid
+  text string
+
+  command(admin) Publish(body string, atBase string)
+    published(body: body)
+    if atBase != ""
+      fanout(over: Unit.offline(atBase: atBase), run: deliver(text: body))
+
+  event published(body string)
+    text = body
