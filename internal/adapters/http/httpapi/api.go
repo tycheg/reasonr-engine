@@ -118,9 +118,11 @@ func callerText(a *reasonr.Arena, c reasonr.Caller) string {
 
 // method finds a public method of kind kind of a type by the names in the path.
 func method(sc *reasonr.Schema, typeName, name string, kind reasonr.MethodKind) (*reasonr.TypeInfo, *reasonr.MethodInfo) {
-	// A public method of an entity — in any of its models (RFC §23).
+	// A public method of an entity — in any of its models (RFC §23). An
+	// external system's query is answered only for a layout that binds it
+	// (the app API, compiler plan 0026).
 	ti, mi := sc.Method(typeName, name)
-	if mi == nil || mi.Kind != kind || !mi.Public {
+	if mi == nil || mi.Kind != kind || !mi.Public || ti.Kind == reasonr.TypeExternal {
 		return nil, nil
 	}
 	return ti, mi

@@ -245,6 +245,21 @@ func methodOf(sc *reasonr.Schema, b *reasonr.UIBind) (*reasonr.TypeInfo, *reason
 	return ti, mi
 }
 
+// externalOf finds an external system's query that a primitive's query
+// parameter binds (SuggestInput, compiler plan 0026): the app API proxies
+// it, and only for a binding of the screen.
+func externalOf(sc *reasonr.Schema, b *reasonr.UIBind) (*reasonr.TypeInfo, *reasonr.MethodInfo) {
+	ti := sc.Lookup(b.Type)
+	if ti == nil || ti.Kind != reasonr.TypeExternal {
+		return nil, nil
+	}
+	mi := ti.Method(b.Method)
+	if mi == nil || mi.Kind != reasonr.MethodQuery {
+		return nil, nil
+	}
+	return ti, mi
+}
+
 // query runs a node's query; false — no data (waiting for input or an
 // error), the nested nodes are not walked.
 func (l *loader) query(n *reasonr.UINode) bool {

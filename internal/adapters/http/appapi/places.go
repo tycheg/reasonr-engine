@@ -64,6 +64,9 @@ func (s *Server) placeQuery(w http.ResponseWriter, r *http.Request, q *req) {
 		return
 	}
 	ti, mi := methodOf(q.sc, bind)
+	if mi == nil && bind != n.Bind {
+		ti, mi = externalOf(q.sc, bind)
+	}
 	if mi == nil || mi.Result == nil {
 		http.NotFound(w, r)
 		return

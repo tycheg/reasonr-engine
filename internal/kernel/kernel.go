@@ -263,6 +263,9 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 			return nil, err
 		}
 	}
+	if ti := interp.Schema().Type(req.Call.Type); ti != nil && ti.Kind == reasonr.TypeExternal {
+		return k.external(ctx, req, interp.Schema(), ti)
+	}
 	if err := k.local(interp.Schema(), req.Call.Type); err != nil {
 		return nil, err
 	}
