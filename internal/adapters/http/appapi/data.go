@@ -50,6 +50,11 @@ type loader struct {
 	data   map[int]typed // the results of node queries in q.a
 	out    map[string]*State
 	err    error
+	// held are the caller's permissions (grants.go); cur is the record
+	// the nearest enclosing query node shows, for @when guards.
+	held     map[string]bool
+	heldRead bool
+	cur      *typed
 }
 
 // typed is a value and its schema type.
@@ -162,7 +167,7 @@ func (l *loader) nodes(nodes []reasonr.UINode) {
 }
 
 func (l *loader) node(n *reasonr.UINode) {
-	if n.Bind != nil && !l.allowed(n.Bind) {
+	if n.Bind != nil && (!l.allowed(n.Bind) || !l.guarded(n.Bind, l.cur)) {
 		l.state(n.ID).Hidden = true
 		return
 	}
@@ -176,6 +181,11 @@ func (l *loader) node(n *reasonr.UINode) {
 	if n.Bind != nil && !n.Bind.Command {
 		if !l.query(n) {
 			return
+		}
+		if res, ok := l.data[n.ID]; ok && res.t.Kind == reasonr.KindRecord {
+			prev := l.cur
+			l.cur = &res
+			defer func() { l.cur = prev }()
 		}
 	}
 	l.nodes(n.Children)
@@ -191,7 +201,7 @@ func (l *loader) appNodes(nodes []reasonr.UINode) {
 		if l.err != nil {
 			return
 		}
-		if n.Bind != nil && !l.allowed(n.Bind) {
+		if n.Bind != nil && !l.allowed(n.Bind) || n.To != nil && !l.screenAllowed(n.To.Screen) {
 			l.state(n.ID).Hidden = true
 			continue
 		}
@@ -206,11 +216,11 @@ func (l *loader) appNodes(nodes []reasonr.UINode) {
 }
 
 func (l *loader) allowed(b *reasonr.UIBind) bool {
-	_, mi := methodOf(l.q.sc, b)
+	ti, mi := methodOf(l.q.sc, b)
 	if mi == nil {
 		return false
 	}
-	return allowed(l.q.sc, mi, l.q.caller)
+	return allowed(l.q.sc, mi, l.q.caller) && l.permitted(ti, mi)
 }
 
 func allowed(sc *reasonr.Schema, mi *reasonr.MethodInfo, c reasonr.Caller) bool {
@@ -361,16 +371,26 @@ func (l *loader) rows(n *reasonr.UINode, res typed, st *State) {
 	walk = func(nodes []reasonr.UINode) {
 		for i := range nodes {
 			c := &nodes[i]
-			if c.If != nil && usesRow(c.If, n.ID) {
+			byIf := c.If != nil && usesRow(c.If, n.ID)
+			byState := c.Bind != nil && c.Bind.Command
+			if byIf || byState {
 				vis := make([]bool, len(items))
+				hides := false
 				for j, it := range items {
-					v, ok := l.expr(c.If, &row{node: n.ID, rec: typed{v: it, t: elem}})
-					vis[j] = !ok || v.Kind != reasonr.KindBool || v.Bool()
+					rec := typed{v: it, t: elem}
+					vis[j] = l.guarded(c.Bind, &rec)
+					if vis[j] && byIf {
+						v, ok := l.expr(c.If, &row{node: n.ID, rec: rec})
+						vis[j] = !ok || v.Kind != reasonr.KindBool || v.Bool()
+					}
+					hides = hides || !vis[j]
 				}
-				if st.Rows == nil {
-					st.Rows = map[string][]bool{}
+				if byIf || hides {
+					if st.Rows == nil {
+						st.Rows = map[string][]bool{}
+					}
+					st.Rows[strconv.Itoa(c.ID)] = vis
 				}
-				st.Rows[strconv.Itoa(c.ID)] = vis
 			}
 			walk(c.Children)
 		}
