@@ -349,3 +349,24 @@ type Schemas interface {
 	// schema.
 	EnsureSchema(ctx context.Context, l *Layout, tenants []Tenant, rewrite Rewriter) error
 }
+
+// EventHistory reads the event log of one entity newest first (compiler
+// plan 0028: history(id, pageReq)).
+type EventHistory interface {
+	// History returns up to limit events of the entity of type typ with
+	// the identifier id (canonical JSON) older than before, newest first:
+	// by position, then by event number, both descending.
+	History(ctx context.Context, tenant Tenant, typ string, id []byte, before HistoryCursor, limit int) ([]EventRecord, error)
+}
+
+// HistoryCursor is a place in an entity's history; the zero cursor is the
+// newest end.
+type HistoryCursor struct {
+	Position Position
+	Seq      int
+}
+
+// Before reports whether an event at (pos, seq) is older than the cursor.
+func (c HistoryCursor) Before(pos Position, seq int) bool {
+	return c.Position == 0 || pos < c.Position || pos == c.Position && seq < c.Seq
+}

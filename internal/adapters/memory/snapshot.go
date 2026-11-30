@@ -23,7 +23,7 @@ import (
 // journal (Events) is not part of the snapshot: an engine kind keeps it in a
 // separate store.
 
-const snapshotVersion = 1
+const snapshotVersion = 2 // 2: entity events keep their time
 
 // Snapshot writes the store state to w.
 func (s *Store) Snapshot(w io.Writer) error {
@@ -73,9 +73,11 @@ func (s *Store) Restore(r io.Reader) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sr := &snapReader{r: bufio.NewReaderSize(r, 1<<20)}
-	if v := sr.u(); sr.err == nil && v != snapshotVersion {
+	v := sr.u()
+	if sr.err == nil && v != snapshotVersion && v != 1 {
 		return fmt.Errorf("memory: snapshot version %d, want %d", v, snapshotVersion)
 	}
+	sr.version = v
 	s.position = port.Position(sr.u())
 	s.timerSeq = sr.u()
 	var keys pii.KeysSnapshot
@@ -233,6 +235,7 @@ func (w *snapWriter) space(sp *space) {
 		w.u(uint64(len(r.events)))
 		for _, e := range r.events {
 			w.u(uint64(e.Position))
+			w.time(e.At)
 			w.u(uint64(e.Name))
 			w.raw(e.Args)
 			w.sealed(e.Sealed)
@@ -364,8 +367,9 @@ func boolBit(b bool) uint64 {
 // ---------------------------------------------------------------------------
 
 type snapReader struct {
-	r   *bufio.Reader
-	err error
+	r       *bufio.Reader
+	err     error
+	version uint64 // the snapshot's format version
 }
 
 func (r *snapReader) fail(err error) {
@@ -493,7 +497,12 @@ func (r *snapReader) space(sp *space) error {
 		}
 		var events []storedEvent
 		for range r.count() {
-			events = append(events, storedEvent{Position: port.Position(r.u()), Name: reasonr.MethodRef(r.u()), Args: r.raw(), Sealed: r.sealed()})
+			e := storedEvent{Position: port.Position(r.u())}
+			if r.version >= 2 {
+				e.At = r.time()
+			}
+			e.Name, e.Args, e.Sealed = reasonr.MethodRef(r.u()), r.raw(), r.sealed()
+			events = append(events, e)
 		}
 		if r.err != nil {
 			return r.err

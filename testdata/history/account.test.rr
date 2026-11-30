@@ -1,0 +1,22 @@
+let a1 = new Account.Id
+let a2 = new Account.Id
+
+test "History is newest first with the arguments as text"
+  given
+    [a1].Open(name: "Ann").as(clerk)
+    [a2].Open(name: "Bob").as(clerk)
+    [a1].Deposit(amount: 10.50).as(clerk)
+  then
+    Account.Look(accountId: a1, n: 10).as(clerk).matches(count: 2, newest: "deposited", oldest: "opened", amount: "10.5", owner: "Ann")
+
+test "The newest n"
+  given
+    [a1].Open(name: "Ann").as(clerk)
+    [a1].Deposit(amount: 1).as(clerk)
+    [a1].Deposit(amount: 2).as(clerk)
+  then
+    Account.Look(accountId: a1, n: 2).as(clerk).matches(count: 2, newest: "deposited", oldest: "deposited", amount: "2")
+
+test "No history for an unknown account"
+  then
+    Account.Look(accountId: a2, n: 5).as(clerk).matches(count: 0, newest: "")

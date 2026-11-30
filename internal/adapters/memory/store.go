@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/bus"
@@ -136,6 +137,7 @@ type uniqKey struct {
 // the ciphertexts.
 type storedEvent struct {
 	Position port.Position
+	At       time.Time // the time of the unit of work (aggregate history)
 	Name     reasonr.MethodRef
 	Args     []byte
 	Sealed   []storekit.Sealed

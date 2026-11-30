@@ -7,6 +7,7 @@ import (
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/storekit"
+	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
 
@@ -244,4 +245,30 @@ func (t *table) hasBytes() bool {
 		}
 	}
 	return false
+}
+
+// History reads an entity's events from the event log, newest first
+// (kind.History, compiler plan 0028).
+func (s *Store) History(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error) {
+	eh, ok := s.db.(port.EventHistory)
+	if !ok {
+		return nil, "", errNoPort("event history")
+	}
+	m, err := s.model(tenant)
+	if err != nil {
+		return nil, "", err
+	}
+	before, err := kind.ParseHistoryCursor(cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	idJSON, err := m.json.Append(nil, a, storekit.IDType(t), id)
+	if err != nil {
+		return nil, "", err
+	}
+	recs, err := eh.History(ctx, tenant, m.s.Type(t).Name, idJSON, before, size+1)
+	if err != nil {
+		return nil, "", err
+	}
+	return kind.HistoryPage(recs, size)
 }

@@ -2,6 +2,7 @@ package porttest
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -265,6 +266,47 @@ func RunEvents(t *testing.T, open Open) {
 	}
 	if got := read(0, 3, 1); len(got) != 1 || got[0].Name != "placed" || got[0].Tenant != T1 {
 		t.Fatalf("a limit: %+v", got)
+	}
+	runHistory(t, s)
+}
+
+// runHistory checks port.EventHistory (if the store has it) over the events
+// of RunEvents: one entity's events newest first, by tenant, with a cursor.
+func runHistory(t *testing.T, s any) {
+	h, ok := s.(port.EventHistory)
+	if !ok {
+		return
+	}
+	names := func(tenant port.Tenant, before port.HistoryCursor, limit int) []string {
+		t.Helper()
+		got, err := h.History(ctx(t), tenant, Orders.Type, []byte(`"o1"`), before, limit)
+		if err != nil {
+			t.Fatalf("History: %v", err)
+		}
+		var out []string
+		for _, e := range got {
+			if !e.At.Equal(Start.Add(time.Duration(e.Position) * time.Second)) {
+				t.Fatalf("the time of %s: %v", e.Name, e.At)
+			}
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	if got := names(T1, port.HistoryCursor{}, 10); !slices.Equal(got, []string{"shipped", "paid", "placed"}) {
+		t.Fatalf("history of T1: %v", got)
+	}
+	if got := names(T1, port.HistoryCursor{}, 2); !slices.Equal(got, []string{"shipped", "paid"}) {
+		t.Fatalf("a limit: %v", got)
+	}
+	if got := names(T1, port.HistoryCursor{Position: 1, Seq: 1}, 10); !slices.Equal(got, []string{"placed"}) {
+		t.Fatalf("before (1, 1): %v", got)
+	}
+	if got := names(T2, port.HistoryCursor{}, 10); !slices.Equal(got, []string{"placed"}) {
+		t.Fatalf("history of T2: %v", got)
+	}
+	got, err := h.History(ctx(t), T1, Orders.Type, []byte(`"o2"`), port.HistoryCursor{}, 10)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("another entity: %v %v", got, err)
 	}
 }
 

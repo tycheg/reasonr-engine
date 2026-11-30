@@ -111,7 +111,7 @@ func (s *Store) Apply(ctx context.Context, tenant port.Tenant, pos port.Position
 				return err
 			}
 		}
-		if err := sp.apply(a, p, pos); err != nil {
+		if err := sp.apply(a, p, pos, time.Time{}); err != nil {
 			return err
 		}
 		if p.deleted {

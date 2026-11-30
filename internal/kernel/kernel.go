@@ -391,6 +391,15 @@ func (e *env) Find(ctx context.Context, a *reasonr.Arena, q *reasonr.FindSpec) (
 	return e.reader(q.Type).Find(ctx, e.tenant, a, q)
 }
 
+// History reads an entity's event history from the store (compiler plan 0028).
+func (e *env) History(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error) {
+	h, ok := e.k.cfg.Store.(kind.History)
+	if !ok {
+		return nil, "", errors.New("history: the store keeps no event history")
+	}
+	return h.History(ctx, e.tenant, a, t, id, size, cursor)
+}
+
 func (e *env) NewID(ctx context.Context, _ *reasonr.Arena, t reasonr.TypeRef) (reasonr.Value, error) {
 	if e.ids != nil && e.ids.replay {
 		return e.ids.next(t)

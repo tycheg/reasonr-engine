@@ -1,0 +1,44 @@
+# Aggregate history (compiler plan 0028): history(id, pageReq) pages the
+# events of an aggregate newest first.
+role clerk
+
+value AccountEvent
+  name string
+  at timestamp
+  args map<string, string>
+
+value Look
+  count int
+  newest string
+  oldest string
+  amount string
+  owner string
+
+aggregate Account
+  id uuid
+  owner string
+  balance decimal
+
+  command(clerk) Open(name string)
+    opened(name: name)
+
+  command(clerk) Deposit(amount decimal)
+    deposited(amount: amount)
+
+  event opened(name string)
+    owner = name
+
+  event deposited(amount decimal)
+    balance = balance + amount
+
+  query(clerk) History(accountId Account.Id, pageReq PageRequest) page<AccountEvent>
+    return history(accountId, pageReq)
+
+  query(clerk) Recent(accountId Account.Id, n int) list<AccountEvent>
+    return history(accountId, n)
+
+  query(clerk) Look(accountId Account.Id, n int) Look
+    let rows = Account.Recent(accountId: accountId, n: n)
+    let newest = rows.first
+    let oldest = rows.last
+    return Look(count: rows.count, newest: newest?.name ?? "", oldest: oldest?.name ?? "", amount: newest?.args?.get("amount") ?? "", owner: oldest?.args?.get("name") ?? "")

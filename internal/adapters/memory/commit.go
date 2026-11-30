@@ -116,7 +116,7 @@ func (s *Store) Commit(ctx context.Context, tenant port.Tenant, u *kind.Unit) (p
 		s.position++
 		pos = s.position
 		for _, p := range rows {
-			if err := sp.apply(u.Arena, p, pos); err != nil {
+			if err := sp.apply(u.Arena, p, pos, u.Now); err != nil {
 				return 0, err
 			}
 		}
@@ -310,7 +310,7 @@ func (s *Store) prepareTimers(ctx context.Context, seal *pii.Sealer, sp *space, 
 }
 
 // apply writes the row state and the entity events.
-func (sp *space) apply(a *reasonr.Arena, p *pending, pos port.Position) error {
+func (sp *space) apply(a *reasonr.Arena, p *pending, pos port.Position, at time.Time) error {
 	tab := sp.rows[p.t]
 	if tab == nil {
 		tab = map[string]*row{}
@@ -331,7 +331,7 @@ func (sp *space) apply(a *reasonr.Arena, p *pending, pos port.Position) error {
 		tab[p.key] = r
 	}
 	for i, ev := range p.events {
-		r.events = append(r.events, storedEvent{Position: pos, Name: ev.Name, Args: p.evArgs[i], Sealed: p.evSealed[i]})
+		r.events = append(r.events, storedEvent{Position: pos, At: at, Name: ev.Name, Args: p.evArgs[i], Sealed: p.evSealed[i]})
 	}
 	return sp.store(r, a, p.id, p.data, p.version+1, p.sealed, p.blind)
 }
@@ -482,7 +482,7 @@ func (s *Store) PutEntities(ctx context.Context, tenant port.Tenant, a *reasonr.
 		if err := sp.sealPending(ctx, seal, a, p); err != nil {
 			return err
 		}
-		if err := sp.apply(a, p, 0); err != nil {
+		if err := sp.apply(a, p, 0, time.Time{}); err != nil {
 			return err
 		}
 	}

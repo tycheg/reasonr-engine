@@ -321,6 +321,15 @@ func (e *Engine) Find(ctx context.Context, a *reasonr.Arena, q *reasonr.FindSpec
 	return e.store.Find(ctx, Tenant, a, q)
 }
 
+// History reads an entity's event history from the store (compiler plan 0028).
+func (e *Engine) History(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error) {
+	h, ok := e.store.(kind.History)
+	if !ok {
+		return nil, "", errors.New("memory: the store keeps no event history")
+	}
+	return h.History(ctx, Tenant, a, t, id, size, cursor)
+}
+
 // Events returns an entity's events in order (the in-memory store).
 func (e *Engine) Events(a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value) ([]reasonr.Event, error) {
 	s, ok := e.store.(*Store)
