@@ -80,14 +80,14 @@ func (h *hostOf) KernelConfig() kind.KernelConfig {
 	kc := h.kc
 	return kind.KernelConfig{Programs: kc.Programs, Store: kc.Store, Async: kc.Async, Timers: kc.Timers, Hub: kc.Hub, Clock: kc.Clock,
 		UUID: kc.UUID, Retries: kc.Retries, ConsistencyWait: kc.ConsistencyWait, IdempotencyTTL: kc.IdempotencyTTL, Contexts: kc.Contexts,
-		OnRequests: kc.OnRequests, Notify: kc.Notify, Logger: kc.Logger, Metrics: kc.Metrics, Features: kc.Features}
+		OnRequests: kc.OnRequests, Notify: kc.Notify, Logger: kc.Logger, Metrics: kc.Metrics, Features: kc.Features, External: kc.External}
 }
 
 func (h *hostOf) NewKernel(c kind.KernelConfig) (kind.Kernel, error) { return NewKernel(c) }
 
 // NewKernel is a kernel by a kind's configuration (port.Host.NewKernel).
 func NewKernel(c kind.KernelConfig) (kind.Kernel, error) {
-	return kernel.New(kernel.Config{Programs: c.Programs, Store: c.Store, Async: c.Async, Timers: c.Timers, Hub: c.Hub, Clock: c.Clock,
+	return kernel.New(kernel.Config{Programs: c.Programs, Store: c.Store, Async: c.Async, Timers: c.Timers, Hub: c.Hub, Clock: c.Clock, External: c.External,
 		UUID: c.UUID, Retries: c.Retries, ConsistencyWait: c.ConsistencyWait, IdempotencyTTL: c.IdempotencyTTL, Contexts: c.Contexts,
 		OnRequests: c.OnRequests, Notify: c.Notify, Logger: c.Logger, Metrics: c.Metrics, Features: c.Features})
 }

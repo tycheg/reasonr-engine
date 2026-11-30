@@ -325,6 +325,9 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		Retries: cfg.Limits.Retries, ConsistencyWait: cfg.Limits.ConsistencyWait, IdempotencyTTL: cfg.Limits.IdempotencyTTL,
 		Logger: log, Metrics: metrics, OnRequests: onRequests, Features: e.Features, Contexts: cfg.Contexts,
 	}
+	if e.Requests != nil {
+		kc.External = newExternals(e.Requests.Default, e.Requests.Systems)
+	}
 	if e.Notifier != nil {
 		kc.Notify = e.Notifier.Notify
 	}

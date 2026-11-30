@@ -1,0 +1,5 @@
+fake Geocoder
+  query suggest(text string) list<Place>
+    if text == ""
+      return []
+    return [Place(label: text + ", Austin", lat: 30.27, lon: -97.74)]

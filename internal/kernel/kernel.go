@@ -76,6 +76,9 @@ type Config struct {
 	// Features is the feature flag rollout (engine/features): the caller's
 	// flag set per unit of work; nil — every flag is off.
 	Features kind.FeatureSource
+	// External answers external queries (compiler plan 0026); nil — they
+	// fail with unavailable(system).
+	External kind.ExternalQuerier
 }
 
 // features fills the caller's feature flags.
@@ -393,6 +396,14 @@ func (e *env) Load(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id 
 
 func (e *env) Find(ctx context.Context, a *reasonr.Arena, q *reasonr.FindSpec) (reasonr.Rows, error) {
 	return e.reader(q.Type).Find(ctx, e.tenant, a, q)
+}
+
+// ExternalQuery answers an external query (compiler plan 0026).
+func (e *env) ExternalQuery(ctx context.Context, a *reasonr.Arena, system reasonr.TypeRef, query reasonr.MethodRef, args reasonr.Record) (reasonr.Value, error) {
+	if e.k.cfg.External == nil {
+		return reasonr.None, errors.New("no integration answers external queries")
+	}
+	return e.k.cfg.External.ExternalQuery(ctx, e.tenant, e.schema, a, system, query, args)
 }
 
 // History reads an entity's event history from the store (compiler plan 0028).

@@ -129,3 +129,62 @@ func Key(a *reasonr.Arena, k reasonr.Value) string {
 	}
 	return fmt.Sprintf("%x", storekit.AppendValue(nil, a, k))
 }
+
+// QueryTimeout is the deadline of an external query (compiler plan 0026).
+const QueryTimeout = 2 * time.Second
+
+// Query answers an external query (compiler plan 0026): POST
+// {URL}/queries/{System}/{query} with the arguments in canonical JSON and
+// the engine's JWT; a 2xx body is the answer in JSON, decoded by the
+// query's result type into arena a. A timeout, another status or an answer
+// of another type is an error, and the calling query fails with
+// unavailable(system).
+func (h *HTTP) Query(ctx context.Context, tenant port.Tenant, s *reasonr.Schema, a *reasonr.Arena, system reasonr.TypeRef, query reasonr.MethodRef, args reasonr.Record) (reasonr.Value, error) {
+	ti := s.Type(system)
+	if ti == nil || int(query) >= len(ti.Methods) || ti.Methods[query].Result == nil {
+		return reasonr.None, fmt.Errorf("unknown external query %d.%d", system, query)
+	}
+	mi := &ti.Methods[query]
+	json := codecs.JSONOf(s, codecs.Options{})
+	body, err := json.AppendFields(nil, a, mi.Params, args)
+	if err != nil {
+		return reasonr.None, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeout)
+	defer cancel()
+	target := h.URL + "/queries/" + url.PathEscape(ti.Short()) + "/" + url.PathEscape(mi.Name)
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return reasonr.None, err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Reasonr-Tenant", string(tenant))
+	if h.Signer != nil {
+		token, err := h.Signer.Token(ti.Short(), tenant, "")
+		if err != nil {
+			return reasonr.None, err
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := h.Client
+	if client == nil {
+		client = &http.Client{Timeout: QueryTimeout}
+	}
+	resp, err := client.Do(r)
+	if err != nil {
+		return reasonr.None, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return reasonr.None, err
+	}
+	if resp.StatusCode/100 != 2 {
+		return reasonr.None, fmt.Errorf("%s.%s: HTTP %d %s", ti.Name, mi.Name, resp.StatusCode, bytes.TrimSpace(data[:min(len(data), 512)]))
+	}
+	v, err := json.Decode(a, *mi.Result, data)
+	if err != nil {
+		return reasonr.None, fmt.Errorf("%s.%s: the answer does not fit %s: %w", ti.Name, mi.Name, s.TypeText(*mi.Result), err)
+	}
+	return v, nil
+}

@@ -245,6 +245,16 @@ type KernelConfig struct {
 	Logger   *slog.Logger
 	Metrics  port.Metrics
 	Features FeatureSource
+	// External answers external queries (compiler plan 0026); nil — they
+	// fail with unavailable(system).
+	External ExternalQuerier
+}
+
+// ExternalQuerier answers the external queries of a model (compiler plan
+// 0026): synchronously, with a deadline, the answer decoded by the query's
+// result type into arena a.
+type ExternalQuerier interface {
+	ExternalQuery(ctx context.Context, tenant port.Tenant, s *reasonr.Schema, a *reasonr.Arena, system reasonr.TypeRef, query reasonr.MethodRef, args reasonr.Record) (reasonr.Value, error)
 }
 
 // Kernel executes calls over one main store.

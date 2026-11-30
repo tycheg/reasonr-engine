@@ -1,0 +1,42 @@
+# External queries (compiler plan 0026): a query of an external system that
+# the engine calls synchronously; a fake answers it in tests.
+role clerk
+role geocoder
+
+value Place
+  label string
+  lat decimal
+  lon decimal
+
+value Suggestions
+  count int
+  first string
+
+external(geocoder) Geocoder
+  @cache(1h)
+  query suggest(text string) list<Place>
+
+aggregate Booking
+  id uuid
+  pickup string
+
+  command(clerk) Book(address string)
+    prepare
+      let found list<Place> = Geocoder.suggest(text: address)
+    if found.isEmpty
+      unknownAddress()
+      return
+    booked(at: found.first?.label ?? "")
+
+  event booked(at string)
+    pickup = at
+
+  error unknownAddress
+
+  query(clerk) Suggest(text string) Suggestions
+    let places = Geocoder.suggest(text: text)
+    return Suggestions(count: places.count, first: places.first?.label ?? "")
+
+  query(clerk) Pickup(bookingId Booking.Id) Suggestions
+    let b = [bookingId]
+    return Suggestions(count: 1, first: b?.pickup ?? "")

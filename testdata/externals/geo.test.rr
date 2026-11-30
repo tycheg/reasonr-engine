@@ -1,0 +1,18 @@
+let b1 = new Booking.Id
+
+test "A query calls the external system"
+  then
+    Booking.Suggest(text: "6th St").as(clerk).matches(count: 1, first: "6th St, Austin")
+    Booking.Suggest(text: "").as(clerk).matches(count: 0)
+
+test "prepare calls the external system"
+  when
+    [b1].Book(address: "Congress Ave").as(clerk)
+  then
+    Booking.Pickup(bookingId: b1).as(clerk).matches(first: "Congress Ave, Austin")
+
+test "A command decides on the answer"
+  when
+    [b1].Book(address: "").as(clerk)
+  then
+    error(unknownAddress())
