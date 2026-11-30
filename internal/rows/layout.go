@@ -145,6 +145,15 @@ func layout(s *reasonr.Schema, ti *reasonr.TypeInfo) (*table, error) {
 	}
 	for _, in := range ti.Indexes {
 		ix := port.Index{Name: Snake(in.Name), Unique: in.Unique}
+		if in.Text && len(in.Keys) == 1 {
+			col, err := t.wordsColumn(s, in.Keys[0].Field)
+			if err != nil {
+				return nil, fmt.Errorf("rows: index %s.%s: %w", ti.Name, in.Name, err)
+			}
+			ix.Columns, ix.Desc, ix.Text = []string{col}, []bool{false}, true
+			t.port.Indexes = append(t.port.Indexes, ix)
+			continue
+		}
 		for _, k := range in.Keys {
 			col, err := t.column(s, k.Field)
 			if err != nil {
@@ -186,7 +195,37 @@ func (t *table) column(s *reasonr.Schema, path reasonr.FieldPath) (string, error
 	return c.Name, nil
 }
 
+// wordsColumn returns the words column of a string path in an @text index
+// (compiler plan 0026), adding it.
+func (t *table) wordsColumn(s *reasonr.Schema, path reasonr.FieldPath) (string, error) {
+	key := wordsKey(path)
+	if i, ok := t.byPath[key]; ok {
+		return t.keys[i].Name, nil
+	}
+	typ, names, err := fieldPath(s, t.ti, path)
+	if err != nil {
+		return "", err
+	}
+	if typ.Kind != reasonr.KindString || t.ti.Fields[path[0]].Personal != nil {
+		return "", fmt.Errorf("a text index is over a string field that is not personal")
+	}
+	t.keys = append(t.keys, keyCol{path: path, typ: typ, Column: port.Column{Name: "w_" + strings.Join(names, "__"), Kind: port.ColWords}})
+	t.byPath[key] = len(t.keys) - 1
+	return t.keys[len(t.keys)-1].Name, nil
+}
+
+// words returns the words column of a path, if an @text index has one.
+func (t *table) words(path reasonr.FieldPath) (string, bool) {
+	i, ok := t.byPath[wordsKey(path)]
+	if !ok {
+		return "", false
+	}
+	return t.keys[i].Name, true
+}
+
 func pathKey(p reasonr.FieldPath) string { return fmt.Sprint([]reasonr.FieldRef(p)) }
+
+func wordsKey(p reasonr.FieldPath) string { return "words " + pathKey(p) }
 
 // fieldPath returns the value type at a path and the field names (snake_case).
 func fieldPath(s *reasonr.Schema, ti *reasonr.TypeInfo, path reasonr.FieldPath) (reasonr.Type, []string, error) {
@@ -264,6 +303,8 @@ func (m *model) scalar(a *reasonr.Arena, k port.ColumnKind, t reasonr.Type, v re
 			v = a.Elems(v)[0]
 		}
 		return string(a.Data(v)), nil
+	case port.ColWords:
+		return strings.Join(storekit.Words(string(a.Data(v))), " "), nil
 	case port.ColBytes:
 		return append([]byte(nil), a.Data(v)...), nil
 	case port.ColBool:

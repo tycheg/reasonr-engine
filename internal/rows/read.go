@@ -91,7 +91,8 @@ func find(ctx context.Context, s *Store, db port.RowReader, tenant port.Tenant, 
 		}
 		where, blind = plain, b
 	}
-	query, ok, err := m.query(tb, a, q, where, blind, keys, cursor, s.db.Capabilities().OpaqueBytes)
+	caps := s.db.Capabilities()
+	query, ok, err := m.query(tb, a, q, where, blind, keys, cursor, caps.OpaqueBytes, caps.Conds.Has(port.OpMatches))
 	if err != nil {
 		return reasonr.Rows{}, err
 	}
@@ -158,14 +159,30 @@ func page(m *model, tb *table, a *reasonr.Arena, q *reasonr.FindSpec, keys []rea
 // query is the search over key columns; ok == false — it is not
 // expressible over columns (the rows are filtered here).
 func (m *model) query(tb *table, a *reasonr.Arena, q *reasonr.FindSpec, where []reasonr.Cond, blind []storekit.BlindCond,
-	keys []reasonr.SortKey, cursor []reasonr.Value, opaqueBytes bool) (*port.Query, bool, error) {
+	keys []reasonr.SortKey, cursor []reasonr.Value, opaqueBytes, matches bool) (*port.Query, bool, error) {
 	if !tb.port.Ordered || opaqueBytes && tb.hasBytes() {
 		return nil, false, nil
 	}
 	pq := &port.Query{Table: &tb.port, Limit: -1}
 	for _, c := range where {
 		if c.Op == reasonr.OpMatches {
-			return nil, false, nil // text search: the rows are matched here (storekit.Matches)
+			// Text search: the store searches its words column, or the
+			// rows are matched here (storekit.Matches).
+			col, ok := tb.words(c.Field)
+			if !matches || !ok {
+				return nil, false, nil
+			}
+			if c.Value.Kind != reasonr.KindString {
+				continue // a none term does not restrict
+			}
+			pc := port.Cond{Column: col, Op: port.OpMatches}
+			for _, w := range storekit.Words(string(a.Data(c.Value))) {
+				pc.Values = append(pc.Values, w)
+			}
+			if len(pc.Values) > 0 {
+				pq.Conds = append(pq.Conds, pc)
+			}
+			continue
 		}
 		col, kind, typ, ok := tb.col(c.Field)
 		if !ok {

@@ -30,6 +30,10 @@ const (
 	ColUUID                      // [16]byte: uuid, Timer.Id, a uuid id
 	ColOpaque                    // []byte: a composite value in the engine's binary encoding — equality only
 	ColBlind                     // []byte: the blind value of a personal key (RFC §20) — equality only
+	// ColWords is a string: the words of a string field in an @text index,
+	// lowercase without accents and joined by spaces (compiler plan 0026).
+	// It is searched by OpMatches only.
+	ColWords
 )
 
 // Scalar is the value of a key or id column: nil (none), int64, float64,
@@ -66,6 +70,8 @@ type Index struct {
 	Desc    []bool // for each column: descending
 
 	Unique bool
+	// Text: an @text index of one ColWords column, searched by words.
+	Text bool
 }
 
 // Layout is a model's storage layout: what the store creates and checks.
@@ -111,6 +117,11 @@ const (
 	OpGt
 	OpGe
 	OpIn // Values holds the alternatives
+	// OpMatches: Values holds the words of a term (strings), and each
+	// begins a word of a ColWords column. A store that searches by words
+	// declares it in Capabilities.Conds; otherwise the engine matches the
+	// rows it reads.
+	OpMatches
 )
 
 // Cond is a condition on a key column ("id" — the id column).

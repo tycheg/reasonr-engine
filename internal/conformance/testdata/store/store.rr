@@ -152,3 +152,19 @@ aggregate Ticket
 migration retouch
   for b in all Box
     [b].touch()
+
+## Text search (compiler plan 0026): an @text index searched by word prefixes.
+aggregate Memo
+  id uuid
+  label string
+  rank int
+
+  @text
+  index search(label)
+
+  command(admin) Write(memoText string, memoRank int)
+    written(memoText: memoText, memoRank: memoRank)
+
+  event written(memoText string, memoRank int)
+    label = memoText
+    rank = memoRank

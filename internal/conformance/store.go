@@ -20,7 +20,7 @@ func RunUnitStore(t *testing.T, f Factory) {
 	}{
 		{"Load", testLoad}, {"Sequence", testSequence}, {"Conflict", testConflict},
 		{"ConflictLimit", testConflictLimit}, {"Unique", testUnique}, {"Forget", testForget},
-		{"Migrate", testMigrate}, {"Find", testFind}, {"Idempotency", testIdempotency},
+		{"Migrate", testMigrate}, {"Find", testFind}, {"Text", testText}, {"Idempotency", testIdempotency},
 		{"Tenants", testTenants}, {"Capabilities", testCapabilities},
 		{"Timers", testTimers}, {"TimerLease", testTimerLease}, {"TimerOffset", testTimerOffset}, {"TimerGone", testTimerGone},
 		{"TimerTenants", testTimerTenants},

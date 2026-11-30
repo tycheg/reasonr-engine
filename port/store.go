@@ -38,8 +38,12 @@ type Capabilities struct {
 // CondSet is a set of search condition kinds.
 type CondSet uint16
 
-// AllConds holds every condition kind.
+// AllConds holds every condition kind over ordered columns; a store that
+// searches by words adds TextConds.
 const AllConds = CondSet(1<<(OpIn+1) - 1)
+
+// TextConds holds the word search OpMatches.
+const TextConds = CondSet(1 << OpMatches)
 
 // Has reports whether the condition kind is in the set.
 func (s CondSet) Has(op CondOp) bool { return s&(1<<op) != 0 }
