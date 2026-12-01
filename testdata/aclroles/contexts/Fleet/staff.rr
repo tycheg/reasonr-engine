@@ -9,6 +9,13 @@ value Seen
 @configurable
 actor Staff
   id uuid
+  name string
+
+  command(self) Rename(to string)
+    renamed(to: to)
+
+  event renamed(to string)
+    name = to
 
   query grants(actorId Staff.Id) RoleGrants
     return staffGrants(staff: actorId)

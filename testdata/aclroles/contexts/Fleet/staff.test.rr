@@ -52,3 +52,13 @@ test "The user's granted scope restricts what they see"
   then
     Vehicle.Count().as(u1).matches(count: 1)
     Vehicle.Count().as(admin).matches(count: 3)
+
+test "A user's own command needs the permission as the actor's does"
+  let u1 = new Auth.User.Id
+  given
+    [clerk].Define(roleName: "Clerk", rolePermissions: [], roleScopes: []).as(admin)
+    [Organization.Employee.Id(u1)].AssignRoles(assigned: [clerk]).as(admin)
+  when
+    [Staff.Id(u1)].Rename(to: "Ann").as(u1)
+  then
+    error(forbidden())

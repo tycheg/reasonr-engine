@@ -26,7 +26,7 @@ func (k *Kernel) permitted(ctx context.Context, interp reasonr.Interpreter, tena
 	if ti == nil || int(m) >= len(ti.Methods) || !ti.Methods[m].Public {
 		return true, nil
 	}
-	caller = acting.As(s, caller, &ti.Methods[m])
+	caller = acting.As(s, caller, ti, &ti.Methods[m])
 	g, err := k.grantsOf(ctx, interp, &env{k: k, tenant: tenant, schema: s}, tenant, caller, a, now)
 	if err != nil || g == nil {
 		return g == nil && err == nil, err
@@ -42,5 +42,5 @@ func actingFor(s *reasonr.Schema, caller reasonr.Caller, t reasonr.TypeRef, m re
 	if ti == nil || int(m) >= len(ti.Methods) {
 		return caller
 	}
-	return acting.As(s, caller, &ti.Methods[m])
+	return acting.As(s, caller, ti, &ti.Methods[m])
 }

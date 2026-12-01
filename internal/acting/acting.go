@@ -7,14 +7,21 @@ package acting
 
 import reasonr "github.com/tycheg/reasonr-compiler"
 
-// As returns the caller as the actor of method mi's access it passes
-// through an ACL: the first actor condition, in the access order the
-// interpreter checks, whose actor acts as the caller's. A caller that passes
-// an earlier condition as itself — any caller, its own actor type, a role it
-// holds — or that passes none stays as it is.
-func As(s *reasonr.Schema, caller reasonr.Caller, mi *reasonr.MethodInfo) reasonr.Caller {
+// As returns the caller of method mi of type ti as the actor of the
+// method's access it passes through an ACL: the first actor condition, in
+// the access order the interpreter checks, whose actor acts as the
+// caller's, or self when ti is an actor that acts as it. A caller that
+// passes an earlier condition as itself — any caller, its own actor type, a
+// role it holds — or that passes none stays as it is.
+func As(s *reasonr.Schema, caller reasonr.Caller, ti *reasonr.TypeInfo, mi *reasonr.MethodInfo) reasonr.Caller {
 	if caller.Actor == 0 || mi == nil {
 		return caller
+	}
+	as := func(t reasonr.TypeRef) reasonr.Caller {
+		c := caller
+		c.Actor = t
+		c.Subject.Type = t
+		return c
 	}
 	for _, acc := range mi.Access {
 		switch acc.Kind {
@@ -31,10 +38,11 @@ func As(s *reasonr.Schema, caller reasonr.Caller, mi *reasonr.MethodInfo) reason
 				return caller
 			}
 			if t := s.Type(acc.Actor); t != nil && t.ActsAs(caller.Actor) {
-				c := caller
-				c.Actor = acc.Actor
-				c.Subject.Type = acc.Actor
-				return c
+				return as(acc.Actor)
+			}
+		case reasonr.AccessSelf:
+			if ti != nil && ti.Ref != caller.Actor && ti.ActsAs(caller.Actor) {
+				return as(ti.Ref)
 			}
 		}
 	}
