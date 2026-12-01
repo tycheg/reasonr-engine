@@ -33,6 +33,9 @@ type Capabilities struct {
 	// in the store is not bytewise): a search ordered by them runs in the
 	// engine.
 	OpaqueBytes bool
+	// Increments: the store adds a blind write's increments to the stored
+	// fields without a version check (compiler plan 0032).
+	Increments bool
 }
 
 // CondSet is a set of search condition kinds.

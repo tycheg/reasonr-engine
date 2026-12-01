@@ -77,8 +77,10 @@ aggregate Box
     expired(at: now)
     Store.save(boxId: id)
 
+  ## Reads its state, so it is not a blind write and its version is checked.
   command touch()
-    touched()
+    if size >= 0
+      touched()
 
   ## Reading an entity by id.
   query(admin) Current(boxId Box.Id) BoxSize

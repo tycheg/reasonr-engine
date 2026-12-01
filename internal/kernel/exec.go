@@ -98,7 +98,7 @@ func (k *Kernel) remembered(ctx context.Context, tenant port.Tenant, key string,
 // of the fired timer or None. A nil response without an error — the timer is gone.
 func (k *Kernel) execute(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, call reasonr.CommandCall, key string, fired reasonr.Value) (*kind.CommandResult, error) {
 	s := interp.Schema()
-	e := &env{k: k, tenant: tenant, schema: s}
+	e := &env{k: k, tenant: tenant, schema: s, blind: k.blindTarget(s, call)}
 	for attempt := range k.cfg.Retries {
 		if attempt > 0 {
 			if err := conflictPause(ctx, attempt); err != nil {
@@ -108,6 +108,15 @@ func (k *Kernel) execute(ctx context.Context, interp reasonr.Interpreter, tenant
 		out, err := k.run(ctx, interp, call, e)
 		if err != nil {
 			return nil, err
+		}
+		if e.blind != nil && !e.blind.mark(out) {
+			// The unit does more than add to the counter: it runs again
+			// with the counter loaded.
+			out.Release()
+			e.blind = nil
+			if out, err = k.run(ctx, interp, call, e); err != nil {
+				return nil, err
+			}
 		}
 		if len(out.Errors) > 0 {
 			return k.reject(ctx, tenant, call, key, fired, out)

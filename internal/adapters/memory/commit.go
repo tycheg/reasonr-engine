@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
@@ -168,10 +169,18 @@ func (sp *space) prepare(ctx context.Context, seal *pii.Sealer, u *kind.Unit) ([
 		if r != nil {
 			version = r.version
 		}
-		if version != ch.Version || (r != nil) != ch.Existed {
+		state := ch.State.Value()
+		switch {
+		case len(ch.Blind) > 0:
+			// A blind write (compiler plan 0032): its increments add to the
+			// stored fields, with no version check.
+			if state, err = increment(a, r, sp.codec, ch.Type, state, ch.Blind); err != nil {
+				return nil, err
+			}
+		case version != ch.Version || (r != nil) != ch.Existed:
 			return nil, port.ErrConflict
 		}
-		p := &pending{t: ch.Type, key: k, id: ch.ID, state: ch.State.Value(), version: version, events: ch.Events}
+		p := &pending{t: ch.Type, key: k, id: ch.ID, state: state, version: version, events: ch.Events}
 		rows = append(rows, p)
 		byKey[rowKey{ch.Type, k}] = p
 	}
@@ -487,4 +496,32 @@ func (s *Store) PutEntities(ctx context.Context, tenant port.Tenant, a *reasonr.
 		}
 	}
 	return nil
+}
+
+// increment adds the fields of a blind write's state to the stored row's,
+// into arena a; a new row adds them to the type's default state.
+func increment(a *reasonr.Arena, r *row, codec *reasonr.RecordCodec, t reasonr.TypeRef, inc reasonr.Value, fields []reasonr.FieldRef) (reasonr.Value, error) {
+	var cur reasonr.Value
+	if r != nil {
+		cur = a.Copy(r.a, r.state)
+	} else {
+		def, err := codec.Default(a, t)
+		if err != nil {
+			return reasonr.None, err
+		}
+		cur = def.Value()
+	}
+	vals := slices.Clone(a.Elems(cur))
+	add := a.Elems(inc)
+	for _, f := range fields {
+		if int(f) >= len(vals) || int(f) >= len(add) {
+			return reasonr.None, fmt.Errorf("memory: increment of field %d", f)
+		}
+		sum, ok := reasonr.Add(vals[f], add[f])
+		if !ok {
+			return reasonr.None, fmt.Errorf("memory: increment of field %d: %v and %v", f, vals[f].Kind, add[f].Kind)
+		}
+		vals[f] = sum
+	}
+	return a.Record(cur.Type, vals...).Value(), nil
 }

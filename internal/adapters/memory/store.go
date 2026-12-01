@@ -251,7 +251,8 @@ func (s *Store) DropTenant(_ context.Context, t port.Tenant) error {
 
 // Capabilities: memory can do everything except full-text search.
 func (s *Store) Capabilities() port.Capabilities {
-	return port.Capabilities{Transactions: true, Unique: true, Conds: port.AllConds, SortDesc: true, Pages: true, Scan: true, Personal: true}
+	return port.Capabilities{Transactions: true, Unique: true, Conds: port.AllConds, SortDesc: true, Pages: true, Scan: true, Personal: true,
+		Increments: true}
 }
 
 // key returns the key of an identifier: the canonical encoding.

@@ -133,6 +133,7 @@ type Kernel struct {
 	placed map[*reasonr.Schema][]kind.ProjectionStore // by TypeRef-1: nil — synchronous
 
 	admission *admission // nil — no cache
+	codecs    sync.Map   // *reasonr.Schema → *reasonr.RecordCodec: default states of blind writes
 
 	commands  port.Counter
 	duration  port.Histogram
@@ -405,6 +406,7 @@ type env struct {
 	tenant port.Tenant
 	schema *reasonr.Schema
 	ids    *idLog
+	blind  *blindTarget // a blind write's entity, not loaded (plan 0032); nil — none
 }
 
 func (e *env) reader(t reasonr.TypeRef) kind.Reader {
@@ -415,6 +417,9 @@ func (e *env) reader(t reasonr.TypeRef) kind.Reader {
 }
 
 func (e *env) Load(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value) (reasonr.Record, uint64, bool, error) {
+	if b := e.blind; b != nil && b.t == t && reasonr.Equal(a, id, b.a, b.id) {
+		return b.base(a) // the increments go over a zero state
+	}
 	return e.reader(t).Load(ctx, e.tenant, a, t, id)
 }
 
