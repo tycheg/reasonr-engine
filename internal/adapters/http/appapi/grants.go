@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
+	"github.com/tycheg/reasonr-engine/internal/acting"
 	"github.com/tycheg/reasonr-engine/kind"
 )
 
@@ -14,25 +15,29 @@ import (
 // user a button that would fail.
 
 // permitted reports whether the caller holds the permission of method mi
-// of ti: always for a caller that is not a configurable actor.
+// of ti: always for a caller that is not a configurable actor. A caller
+// that acts as a configurable actor through an ACL (actor Employee =
+// Auth.User) holds that actor's permissions, as the kernel checks.
 func (l *loader) permitted(ti *reasonr.TypeInfo, mi *reasonr.MethodInfo) bool {
-	held := l.grants()
+	held := l.grants(acting.As(l.q.sc, l.q.caller, mi))
 	return held == nil || !mi.Public || l.q.sc.Permits(held, ti, mi)
 }
 
-// grants are the permissions and groups the caller holds, read once per
-// request by the actor's grants query; nil when the caller is not a
-// configurable actor or the query fails (the engine still checks).
-func (l *loader) grants() map[string]bool {
-	if l.held != nil || l.heldRead {
-		return l.held
-	}
-	l.heldRead = true
-	q := l.q
-	c := q.caller
+// grants are the permissions and groups caller holds, read once per
+// request and actor type by the actor's grants query; nil when the caller
+// is not a configurable actor or the query fails (the engine still checks).
+func (l *loader) grants(c reasonr.Caller) map[string]bool {
 	if c.Kind != reasonr.CallerUser && c.Kind != reasonr.CallerTest || c.Actor == 0 {
 		return nil
 	}
+	if held, ok := l.held[c.Actor]; ok {
+		return held
+	}
+	if l.held == nil {
+		l.held = map[reasonr.TypeRef]map[string]bool{}
+	}
+	l.held[c.Actor] = nil
+	q := l.q
 	at := q.sc.Type(c.Actor)
 	if at == nil || at.Grants == "" {
 		return nil
@@ -41,9 +46,10 @@ func (l *loader) grants() map[string]bool {
 	if m == nil {
 		return nil
 	}
+	actor := c.Actor
 	c.Kind = reasonr.CallerMigration // the grants query is private
 	out, err := l.s.x.Query(l.ctx, &kind.QueryRequest{Tenant: q.tenant,
-		Call: reasonr.QueryCall{Type: c.Actor, Query: m.Ref, Args: q.a.Record(0, c.Subject), Arena: q.a, Caller: c}})
+		Call: reasonr.QueryCall{Type: actor, Query: m.Ref, Args: q.a.Record(0, c.Subject), Arena: q.a, Caller: c}})
 	if err != nil {
 		return nil
 	}
@@ -58,7 +64,7 @@ func (l *loader) grants() map[string]bool {
 			}
 		}
 	}
-	l.held = held
+	l.held[actor] = held
 	return held
 }
 

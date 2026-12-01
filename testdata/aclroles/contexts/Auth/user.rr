@@ -1,0 +1,4 @@
+# A user of the identity provider, as the Auth module declares one: every
+# signed-in person is one, staff or not.
+actor User
+  id uuid

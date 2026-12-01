@@ -293,7 +293,7 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 		return out, nil
 	}
 	var e reasonr.Env = &env{k: k, tenant: req.Tenant, schema: interp.Schema()}
-	if s := k.newScopes(interp, req.Tenant, e, call.Caller, call.Arena, call.Now); s != nil {
+	if s := k.newScopes(interp, req.Tenant, e, actingFor(interp.Schema(), call.Caller, call.Type, call.Query), call.Arena, call.Now); s != nil {
 		e = &scopedEnv{Env: e, s: s}
 	}
 	return interp.Query(ctx, call, e)

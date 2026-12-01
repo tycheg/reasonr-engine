@@ -1,0 +1,2 @@
+acl Auth
+  actor Employee = Auth.User

@@ -1,0 +1,7 @@
+acl Organization
+  actor Staff = Organization.Employee
+
+  ## The staff member's grants are the employee's
+  query staffGrants(staff Staff.Id) RoleGrants
+    let g = Organization.Employee.grants(actorId: Organization.Employee.Id(staff))
+    return RoleGrants(permissions: g.permissions, scopes: g.scopes)

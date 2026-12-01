@@ -310,7 +310,7 @@ func (e *scopedEnv) History(ctx context.Context, a *reasonr.Arena, t reasonr.Typ
 // It returns nil when the command may run.
 func (k *Kernel) scoped(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, call reasonr.CommandCall) (*kind.CommandResult, error) {
 	e := &env{k: k, tenant: tenant, schema: interp.Schema()}
-	s := k.newScopes(interp, tenant, e, call.Caller, call.Arena, call.Now)
+	s := k.newScopes(interp, tenant, e, actingFor(interp.Schema(), call.Caller, call.Entity, call.Command), call.Arena, call.Now)
 	if s == nil || call.Event {
 		return nil, nil
 	}

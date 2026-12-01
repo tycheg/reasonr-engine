@@ -1,0 +1,54 @@
+let clerk = new Role.Id
+let everyone = new Role.Id
+let v1 = new Vehicle.Id
+let v2 = new Vehicle.Id
+let v3 = new Vehicle.Id
+
+test "A user with a role acts as staff"
+  let u1 = new Auth.User.Id
+  given
+    [clerk].Define(roleName: "Clerk", rolePermissions: [Fleet.Vehicle.Add, Fleet.Vehicle.Count], roleScopes: [Fleet.Everywhere]).as(admin)
+    [Organization.Employee.Id(u1)].AssignRoles(assigned: [clerk]).as(admin)
+  when
+    [v1].Add(at: "north").as(u1)
+  then
+    Vehicle.Count().as(u1).matches(count: 1)
+
+test "A user without roles may not call a staff command"
+  let u2 = new Auth.User.Id
+  when
+    [v1].Add(at: "north").as(u2)
+  then
+    error(forbidden())
+
+test "A user without roles may not call a staff query"
+  let u2 = new Auth.User.Id
+  given
+    [v1].Add(at: "north").as(admin)
+  when
+    Vehicle.Count().as(u2)
+  then
+    error(forbidden())
+
+test "A revoked permission forbids the user"
+  let u1 = new Auth.User.Id
+  given
+    [clerk].Define(roleName: "Clerk", rolePermissions: [Fleet.Vehicle.Add, Fleet.Vehicle.Count], roleScopes: [Fleet.Everywhere]).as(admin)
+    [clerk].Revoke(permission: Fleet.Vehicle.Add).as(admin)
+    [Organization.Employee.Id(u1)].AssignRoles(assigned: [clerk]).as(admin)
+  when
+    [v1].Add(at: "north").as(u1)
+  then
+    error(forbidden())
+
+test "The user's granted scope restricts what they see"
+  let u1 = new Auth.User.Id
+  given
+    [clerk].Define(roleName: "North clerk", rolePermissions: [Fleet.Vehicle.Count], roleScopes: [Fleet.North]).as(admin)
+    [Organization.Employee.Id(u1)].AssignRoles(assigned: [clerk]).as(admin)
+    [v1].Add(at: "north").as(admin)
+    [v2].Add(at: "south").as(admin)
+    [v3].Add(at: "south").as(admin)
+  then
+    Vehicle.Count().as(u1).matches(count: 1)
+    Vehicle.Count().as(admin).matches(count: 3)

@@ -1,0 +1,15 @@
+# Configurable roles reached through an ACL (compiler plan 0029, RFC
+# §23.2): an Auth user acts as an employee, and an employee's permissions
+# and scopes are data. Fleet's own staff actor takes them through its ACL.
+role admin
+
+value RoleGrants
+  permissions set<Permission>
+  scopes set<Scope>
+
+aggregate Role(std.Role<admin>)
+  id uuid
+
+@configurable
+actor Employee(std.HasRoles<Role, admin>)
+  id uuid

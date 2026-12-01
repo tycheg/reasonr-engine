@@ -52,9 +52,8 @@ type loader struct {
 	err    error
 	// held are the caller's permissions (grants.go); cur is the record
 	// the nearest enclosing query node shows, for @when guards.
-	held     map[string]bool
-	heldRead bool
-	cur      *typed
+	held map[reasonr.TypeRef]map[string]bool
+	cur  *typed
 }
 
 // typed is a value and its schema type.

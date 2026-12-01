@@ -1,0 +1,36 @@
+value RoleGrants
+  permissions set<Permission>
+  scopes set<Scope>
+
+value Seen
+  count int
+
+## The company's staff in Fleet: the employees of Organization
+@configurable
+actor Staff
+  id uuid
+
+  query grants(actorId Staff.Id) RoleGrants
+    return staffGrants(staff: actorId)
+
+aggregate Vehicle
+  id uuid
+  base string
+
+  @create
+  command(Staff, admin) Add(at string)
+    added(at: at)
+
+  event added(at string)
+    base = at
+
+  query(Staff, admin) Count() Seen
+    let rows = [Vehicle]
+      .limit(100)
+    return Seen(count: rows.count)
+
+scope North(me Staff) Vehicle
+  return base == "north"
+
+scope Everywhere(me Staff) Vehicle
+  return true

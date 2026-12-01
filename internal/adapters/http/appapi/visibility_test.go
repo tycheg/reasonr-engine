@@ -192,3 +192,128 @@ func TestVisibility(t *testing.T) {
 		t.Errorf("Close without the permission: %v", st)
 	}
 }
+
+const aclVisibilityAuth = `actor User
+  id uuid
+`
+
+const aclVisibilityOrganization = `role admin
+
+value RoleGrants
+  permissions set<Permission>
+  scopes set<Scope>
+
+value Count
+  n int
+
+aggregate Role(std.Role<admin>)
+  id uuid
+
+@configurable
+actor Employee(std.HasRoles<Role, admin>)
+  id uuid
+
+aggregate Job
+  id uuid
+
+  command(admin) Open()
+    opened()
+
+  command(Employee) Close()
+    closed()
+
+  query(Employee) Total() Count
+    return Count(n: 0)
+
+  query(Employee) Late() Count
+    return Count(n: 0)
+
+  event opened()
+
+  event closed()
+
+@title("Totals")
+screen Totals
+  Card(Job.Total)
+
+@title("Late")
+screen Late
+  Card(Job.Late)
+`
+
+// TestVisibilityThroughACL: a user of another bounded context who acts as a
+// configurable actor through an ACL (actor Employee = Auth.User) sees the
+// app as that actor's permissions allow.
+func TestVisibilityThroughACL(t *testing.T) {
+	m, err := reasonr.LoadFS(fstest.MapFS{
+		"contexts/Auth/user.rr":             {Data: []byte(aclVisibilityAuth)},
+		"contexts/Organization/employee.rr": {Data: []byte(aclVisibilityOrganization)},
+		"contexts/Organization/auth.acl.rr": {Data: []byte("acl Auth\n  actor Employee = Auth.User\n")},
+		"apps/Desk/app.rr":                  {Data: []byte("@title(\"Desk\")\napp(Auth.User) Desk\n  Menu\n    Totals\n    Late\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mach, err := m.Build(reasonr.Options{Test: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := kernel.NewPrograms()
+	programs.Set(port.DefaultTenant, mach)
+	store := memory.NewStore(programs)
+	k, err := kernel.New(kernel.Config{Programs: programs, Store: store, Timers: store, Hub: memory.NewHub(false),
+		Clock: memory.NewClock(memory.DefaultNow)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := catalog{mach.Schema(): mach}
+	app := func(x kind.Executor, deps ports.EdgeDeps) http.Handler {
+		return appapi.New(x, deps, appapi.Options{Catalog: cat}).Handler()
+	}
+	s := httpapi.New(k, ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}}},
+		httpapi.Options{AllPublic: true, Handlers: map[string]func(kind.Executor, ports.EdgeDeps) http.Handler{"/app/": app}})
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	const (
+		role  = "11111111-1111-1111-1111-111111111111"
+		user  = "22222222-2222-2222-2222-222222222222"
+		admin = "Test role=admin"
+		as    = "Test actor=Auth.User:" + user
+	)
+	do := func(method, path, who, body string) map[string]any {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", who)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, raw)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return out
+	}
+	do("POST", "/api/Organization.Role/"+role+"/Define", admin, `{"roleName":"Clerk","rolePermissions":["Organization.Job.Total"],"roleScopes":[]}`)
+	do("POST", "/api/Organization.Employee/"+user+"/AssignRoles", admin, `{"assigned":["`+role+`"]}`)
+
+	menu := map[string]string{} // screen → menu node
+	var walk func([]reasonr.UINode)
+	walk = func(ns []reasonr.UINode) {
+		for _, n := range ns {
+			if n.To != nil {
+				menu[n.To.Screen] = strconv.Itoa(n.ID)
+			}
+			walk(n.Children)
+		}
+	}
+	walk(mach.UI().App("Desk").Nodes)
+	states := asMap(do("GET", "/app/Desk", as, "")["states"])
+	if asMap(states[menu["Organization.Late"]])["hidden"] != true || asMap(states[menu["Organization.Totals"]])["hidden"] == true {
+		t.Fatalf("menu: Late is not permitted, Totals is: %v (nodes %v)", states, menu)
+	}
+}
