@@ -179,6 +179,9 @@ func (l *loader) node(n *reasonr.UINode) {
 	}
 	if n.Bind != nil && !n.Bind.Command {
 		if !l.query(n) {
+			if l.err == nil && !l.state(n.ID).Pending {
+				l.hideOnData(n.Children, n.ID)
+			}
 			return
 		}
 		if res, ok := l.data[n.ID]; ok && res.t.Kind == reasonr.KindRecord {
@@ -188,6 +191,20 @@ func (l *loader) node(n *reasonr.UINode) {
 		}
 	}
 	l.nodes(n.Children)
+}
+
+// hideOnData hides the commands whose target is a field of node data's
+// result when the query of that node returned errors: there is no record
+// to act on, so the UI offers no action that would fail without a target.
+func (l *loader) hideOnData(nodes []reasonr.UINode, data int) {
+	for i := range nodes {
+		n := &nodes[i]
+		if b := n.Bind; b != nil && b.Command && b.Target != nil && b.Target.From == reasonr.UIFromData && b.Target.Node == data {
+			l.state(n.ID).Hidden = true
+			continue
+		}
+		l.hideOnData(n.Children, data)
+	}
 }
 
 // allowed is the caller's access to the binding method (RFC §22.6): by
