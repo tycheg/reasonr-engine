@@ -71,3 +71,29 @@ func TestPlans(t *testing.T) {
 		t.Errorf("plans:\n%s\nwant:\n%s", strings.Join(out, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestIndexByID: an index on the identifier of a type keyed by a string
+// lays out as the id column, and the check does not fail on it.
+func TestIndexByID(t *testing.T) {
+	models := map[string]*reasonr.Model{"base": compile(t, `role admin
+
+aggregate Card
+  id string
+  rate int
+
+  index byCode(id)
+
+  command(admin) Set(newRate int)
+    set(newRate: newRate)
+
+  event set(newRate int)
+    rate = newRate
+`)}
+	cfg, err := config.Decode([]byte("stores:\n  main: { type: memory }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range Check(cfg, models, Options{}) {
+		t.Errorf("%s %s", p.Code, p.Message)
+	}
+}
