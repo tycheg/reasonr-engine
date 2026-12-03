@@ -7,10 +7,12 @@ value DocView
   media string
   size bigint
   license file?
+  photos list<file>
 
 aggregate Driver
   id uuid
   license file?
+  photos list<file>
 
   command(admin) Upload(doc file)
     if doc.size > 10000000
@@ -21,9 +23,15 @@ aggregate Driver
   event uploaded(doc file)
     license = doc
 
+  command(admin) AddPhotos(more list<file>)
+    photosAdded(more: more)
+
+  event photosAdded(more list<file>)
+    photos = more
+
   error tooLarge
 
   query(admin) License(driverId Driver.Id) DocView
     let d = [driverId]
     let f = d?.license
-    return DocView(name: f?.name ?? "", media: f?.media ?? "", size: f?.size ?? 0, license: f)
+    return DocView(name: f?.name ?? "", media: f?.media ?? "", size: f?.size ?? 0, license: f, photos: d?.photos ?? [])

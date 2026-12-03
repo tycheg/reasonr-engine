@@ -74,6 +74,16 @@ func TestFiles(t *testing.T) {
 	if code, body := do("POST", "/api/Driver/"+d1+"/Upload", "application/json", `{"doc":"ffffffffffffffffffffffffffffffff|image/png|1|x.png"}`); !strings.Contains(body, "invalidArgument") {
 		t.Fatalf("an unknown file: %d %s", code, body)
 	}
+	// Files in a list are checked one by one.
+	if code, body := do("POST", "/api/Driver/"+d1+"/AddPhotos", "application/json", `{"more":[`+strconvQuote(forged)+`]}`); code != 200 {
+		t.Fatalf("AddPhotos: %d %s", code, body)
+	}
+	if _, view := do("GET", "/api/Driver/License?driverId="+d1, "", ""); !strings.Contains(view, `"photos":["`+up.ID+`|image/jpeg|8|license.jpg"]`) {
+		t.Fatalf("photos: %s", view)
+	}
+	if code, body := do("POST", "/api/Driver/"+d1+"/AddPhotos", "application/json", `{"more":[`+strconvQuote(forged)+`,"ffffffffffffffffffffffffffffffff|image/png|1|x.png"]}`); !strings.Contains(body, "invalidArgument") {
+		t.Fatalf("an unknown file in a list: %d %s", code, body)
+	}
 	if code, got := do("GET", "/api/files/"+up.ID, "", ""); code != 200 || got != "JPEGDATA" {
 		t.Fatalf("download: %d %q", code, got)
 	}

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +237,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request, q *req) {
 	m.Test = s.opts.Test
 	m.Map = cmp.Or(s.opts.Map, DefaultMap)
 	m.Permissions, m.PermissionGroups = q.sc.Permissions, q.sc.PermissionGroups // for PermissionTree (plan 0029)
+	m.Scopes = grantable(q.sc.Scopes)                                           // for ScopeInput
 	for i, f := range q.sc.Features {
 		if q.caller.Features.Has(i) {
 			m.Features = append(m.Features, f.Name)
@@ -336,4 +338,17 @@ func unauthorized(w http.ResponseWriter, msg string) {
 // eval evaluates a layout expression with a model function.
 func (s *Server) eval(ctx context.Context, q *req, name string, args []reasonr.Value) (reasonr.Value, error) {
 	return q.model.Eval(ctx, name, args, q.a, q.caller, s.opts.Now())
+}
+
+// grantable is the names of the scopes a role may grant: all but the
+// defaults, sorted, once each.
+func grantable(scopes []reasonr.ScopeInfo) []string {
+	var out []string
+	for _, sc := range scopes {
+		if !sc.Default && !slices.Contains(out, sc.Name) {
+			out = append(out, sc.Name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
