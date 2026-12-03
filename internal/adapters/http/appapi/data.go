@@ -460,13 +460,25 @@ func (l *loader) args(n *reasonr.UINode, mi *reasonr.MethodInfo, r *row) (reason
 		}
 		switch {
 		case a.From == reasonr.UIFromPrimitive:
-			size := 20
+			// The page of the primitive's size; with pages (Table), the
+			// first numbered page, which has the total.
+			size, pages := 20, false
 			for _, pv := range n.Params {
-				if pv.Name == "size" && pv.Value != nil && len(pv.Value.Value) > 0 {
+				if pv.Value == nil || len(pv.Value.Value) == 0 {
+					continue
+				}
+				switch pv.Name {
+				case "size":
 					_ = json.Unmarshal(pv.Value.Value, &size)
+				case "pages":
+					_ = json.Unmarshal(pv.Value.Value, &pages)
 				}
 			}
-			body = l.field(body, a.Name, []byte(`{"size":`+strconv.Itoa(size)+`,"cursor":null}`))
+			req := `{"size":` + strconv.Itoa(size) + `,"cursor":null}`
+			if pages {
+				req = `{"size":` + strconv.Itoa(size) + `,"cursor":null,"number":1}`
+			}
+			body = l.field(body, a.Name, []byte(req))
 			continue
 		case a.From == reasonr.UIFromInput:
 			if a.Default || p.Type.Optional {
