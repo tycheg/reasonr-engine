@@ -419,7 +419,8 @@ func (l *loader) items(res typed) ([]reasonr.Value, reasonr.Type, bool) {
 	a := l.q.a
 	switch res.t.Kind {
 	case reasonr.KindPage:
-		if e := a.Elems(res.v); len(e) == 2 && res.t.Elem != nil {
+		// The items and the cursor; the totals and a numbered page's total follow.
+		if e := a.Elems(res.v); len(e) >= 2 && res.t.Elem != nil {
 			return a.Elems(e[0]), *res.t.Elem, true
 		}
 	case reasonr.KindList:

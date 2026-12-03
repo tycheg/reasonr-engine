@@ -235,6 +235,16 @@ func TestScreenData(t *testing.T) {
 	if vis, _ := rows[cancel].([]any); len(vis) != 1 || vis[0] != false {
 		t.Errorf("Confirm in the row of a cancelled order: %s", page.raw)
 	}
+	// A numbered page: its total, and the rows as for the cursor's page.
+	q = url.QueryEscape(`{"wanted":"cancelled","pageReq":{"size":20,"cursor":null,"number":1}}`)
+	page = e.ok(e.do("GET", "/app/Admin/AdminOrders/"+table+"?args="+q, adminS, ""))
+	if data, _ := page.body["data"].(map[string]any); data["total"] != float64(1) || data["next"] != nil {
+		t.Errorf("numbered page: %s", page.raw)
+	}
+	rows, _ = page.body["rows"].(map[string]any)
+	if vis, _ := rows[cancel].([]any); len(vis) != 1 || vis[0] != false {
+		t.Errorf("Confirm in the row of a numbered page: %s", page.raw)
+	}
 }
 
 // TestPlaces: a place's command and query; a method that is not among the
