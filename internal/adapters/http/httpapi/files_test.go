@@ -78,7 +78,7 @@ func TestFiles(t *testing.T) {
 	if code, body := do("POST", "/api/Driver/"+d1+"/AddPhotos", "application/json", `{"more":[`+strconvQuote(forged)+`]}`); code != 200 {
 		t.Fatalf("AddPhotos: %d %s", code, body)
 	}
-	if _, view := do("GET", "/api/Driver/License?driverId="+d1, "", ""); !strings.Contains(view, `"photos":["`+up.ID+`|image/jpeg|8|license.jpg"]`) {
+	if _, view := do("GET", "/api/Driver/License?driverId="+d1, "", ""); !strings.Contains(view, `"photos":[{"id":"`+up.ID+`","name":"license.jpg","media":"image/jpeg","size":8}]`) {
 		t.Fatalf("photos: %s", view)
 	}
 	if code, body := do("POST", "/api/Driver/"+d1+"/AddPhotos", "application/json", `{"more":[`+strconvQuote(forged)+`,"ffffffffffffffffffffffffffffffff|image/png|1|x.png"]}`); !strings.Contains(body, "invalidArgument") {
