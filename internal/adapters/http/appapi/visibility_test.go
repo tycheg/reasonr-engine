@@ -62,6 +62,10 @@ aggregate Job
   query(Employee) Total() Count
     return Count(n: 0)
 
+  @create
+  command(Employee) Report()
+    opened()
+
   event opened()
     status = open
 
@@ -80,11 +84,16 @@ screen Jobs
 screen Totals
   Card(Job.Total)
 
+@title("Report")
+screen NewReport
+  Form(Job.Report)
+
 @title("Desk")
 app(Employee) Desk
   Menu
     Jobs
     Totals
+    NewReport
 `
 
 // TestVisibility: the app API hides what a configurable actor holds no
@@ -162,6 +171,10 @@ func TestVisibility(t *testing.T) {
 	states := asMap(do("GET", "/app/Desk", as, "")["states"])
 	if asMap(states[menu["Totals"]])["hidden"] != true || asMap(states[menu["Jobs"]])["hidden"] == true {
 		t.Fatalf("menu: Totals is not permitted, Jobs is: %v (nodes %v)", states, menu)
+	}
+	// A form whose command the role does not hold is hidden too.
+	if asMap(states[menu["NewReport"]])["hidden"] != true {
+		t.Fatalf("menu: NewReport's command is not permitted: %v (nodes %v)", states, menu)
 	}
 	table := ui.Screen("Jobs").Nodes[0]
 	button := ""

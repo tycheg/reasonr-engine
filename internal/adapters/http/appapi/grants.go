@@ -105,30 +105,47 @@ func (l *loader) guarded(b *reasonr.UIBind, rec *typed) bool {
 
 // screenAllowed reports whether a menu entry to screen name stays: a
 // screen whose queries the caller may run none of is hidden (plan 0029).
-// A screen without queries stays.
+// A screen without queries, a form, is hidden when the caller may run none
+// of its commands; a screen with neither stays.
 func (l *loader) screenAllowed(name string) bool {
 	sc := l.q.model.UI().Screen(name)
 	if sc == nil {
 		return true
 	}
-	queries, allowed := 0, 0
+	queries, allowedQueries, commands, allowedCommands := 0, 0, 0, 0
 	var walk func([]reasonr.UINode)
 	walk = func(nodes []reasonr.UINode) {
 		for i := range nodes {
 			n := &nodes[i]
-			if n.Bind != nil && !n.Bind.Command {
-				if _, mi := methodOf(l.q.sc, n.Bind); mi == nil {
+			if n.Bind != nil {
+				if _, mi := methodOf(l.q.sc, n.Bind); mi != nil {
+					ok := l.allowed(n.Bind)
+					switch {
+					case !n.Bind.Command:
+						queries++
+						if ok {
+							allowedQueries++
+						}
+						continue
+					default:
+						commands++
+						if ok {
+							allowedCommands++
+						}
+					}
+				} else if !n.Bind.Command {
 					continue // an external system's query
 				}
-				queries++
-				if l.allowed(n.Bind) {
-					allowed++
-				}
-				continue
 			}
 			walk(n.Children)
 		}
 	}
 	walk(sc.Nodes)
-	return queries == 0 || allowed > 0
+	switch {
+	case queries > 0:
+		return allowedQueries > 0
+	case commands > 0:
+		return allowedCommands > 0 // a form: shown when one of its commands is
+	}
+	return true
 }
