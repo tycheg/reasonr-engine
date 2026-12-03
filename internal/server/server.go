@@ -192,7 +192,7 @@ func (c *common) load(args []string, stderr io.Writer, test bool) int {
 		fmt.Fprintf(stderr, "reasonrd: %v\n", err)
 		return 2
 	}
-	if c.module, c.programs, c.models, err = loadModels(*c.modelDir, c.cfg.Tenants, test, stderr); err != nil {
+	if c.module, c.programs, c.models, err = loadModels(*c.modelDir, c.cfg.Tenants, test, realSystems(c.cfg), stderr); err != nil {
 		fmt.Fprintf(stderr, "reasonrd: %v\n", err)
 		return 1
 	}
@@ -249,7 +249,7 @@ func (c *common) addTestModels(models map[string]reasonr.Interpreter, stderr io.
 		if models[ext] != nil {
 			continue
 		}
-		m, err := c.module.Build(reasonr.Options{Extension: ext, Test: true})
+		m, err := c.module.Build(reasonr.Options{Extension: ext, Test: true, Real: realSystems(c.cfg)})
 		if err != nil {
 			fmt.Fprintf(stderr, "reasonrd: model %s is not loaded for test mode: %v\n", ext, err)
 			continue
@@ -472,11 +472,27 @@ type modelInfo struct {
 	tenants []port.Tenant
 }
 
+// realSystems are the external systems the configuration gives a
+// transport of their own, other than a fake (reasonrd dev --integrations):
+// in test mode their fakes are left out, so their queries reach the
+// integration too.
+func realSystems(cfg *config.Config) []string {
+	var out []string
+	for name, n := range cfg.Integrations {
+		if t, _ := n.String("type", ""); name != "default" && t != "fake" {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // loadModels compiles the models of data tenants: base is the base model,
 // otherwise the extension with that name. A model several data tenants
 // need is compiled once. In test mode (test) — the test program with fakes
-// of external systems, otherwise the production one.
-func loadModels(dir string, tenants map[string]string, test bool, stderr io.Writer) (*reasonr.Module, *kernel.Programs, []*modelInfo, error) {
+// of external systems but those of the real systems, otherwise the
+// production one.
+func loadModels(dir string, tenants map[string]string, test bool, real []string, stderr io.Writer) (*reasonr.Module, *kernel.Programs, []*modelInfo, error) {
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 		programs, models, err := openModel(dir, tenants, test)
 		return nil, programs, models, err
@@ -501,7 +517,7 @@ func loadModels(dir string, tenants map[string]string, test bool, stderr io.Writ
 			if model == "base" {
 				ext = ""
 			}
-			m, err := mod.Build(reasonr.Options{Extension: ext, Test: test})
+			m, err := mod.Build(reasonr.Options{Extension: ext, Test: test, Real: real})
 			var errs *reasonr.Errors
 			if errors.As(err, &errs) {
 				stderr.Write(errs.Text)
@@ -540,7 +556,7 @@ func loadConfig(path string) (*config.Config, error) {
 // at start (base is the base model, other names are extensions; test: the
 // test program with fakes). Tools and tests built on the server use it.
 func loadPrograms(dir string, tenants map[string]string, test bool) (*kernel.Programs, error) {
-	_, programs, _, err := loadModels(dir, tenants, test, io.Discard)
+	_, programs, _, err := loadModels(dir, tenants, test, nil, io.Discard)
 	return programs, err
 }
 

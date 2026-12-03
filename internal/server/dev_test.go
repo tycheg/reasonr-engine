@@ -158,3 +158,46 @@ func copyModel(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+// TestDevExternalQuery: reasonrd dev --integrations Geocoder=… answers the
+// system's external query on the integration service, not on its fake
+// (compiler plan 0026).
+func TestDevExternalQuery(t *testing.T) {
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/queries/Geocoder/suggest" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `[{"label":"From the service","lat":"30.27","lon":"-97.74"}]`)
+	}))
+	defer svc.Close()
+	addr, err := testrun.FreeAddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var log syncBuffer
+	starts := make(chan struct{}, 1)
+	done := make(chan int, 1)
+	go func() {
+		done <- runWith(ctx, []string{"dev", "--listen", addr, "--watch", "0",
+			"--integrations", "Geocoder=" + svc.URL, testmodels.Dir("externals")}, os.Stdout, &log,
+			func(*host.Engine) { starts <- struct{}{} })
+	}()
+	defer func() {
+		cancel()
+		<-done
+		if t.Failed() {
+			t.Log(log.String())
+		}
+	}()
+	select {
+	case <-starts:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the engine did not start")
+	}
+	code, body := call(t, "http://"+addr, "GET", "/api/Booking/Suggest?text=6th", "Test role=clerk", "")
+	if code != 200 || !strings.Contains(body, `"first":"From the service"`) {
+		t.Fatalf("Suggest: %d %s", code, body)
+	}
+}
