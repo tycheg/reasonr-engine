@@ -20,3 +20,10 @@ test "The newest n"
 test "No history for an unknown account"
   then
     Account.Look(accountId: a2, n: 5).as(clerk).matches(count: 0, newest: "")
+
+test "A machine's own events are not history"
+  given
+    [a1].Open(name: "Ann").as(clerk)
+    [a1].Close().as(clerk)
+  then
+    Account.Look(accountId: a1, n: 10).as(clerk).matches(count: 2, newest: "closed", oldest: "opened")
