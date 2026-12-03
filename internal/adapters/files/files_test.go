@@ -48,3 +48,15 @@ func TestStores(t *testing.T) {
 		})
 	}
 }
+
+// TestTestFiles: a test mode store knows a test's file by its id and says
+// so; another unknown file is none.
+func TestTestFiles(t *testing.T) {
+	s := Test{FileStore: NewMemory()}
+	if _, err := s.Stat(context.Background(), port.DefaultTenant, "test-license.jpg"); !errors.Is(err, kind.ErrTestFile) {
+		t.Fatalf("a test's file: %v", err)
+	}
+	if _, err := s.Stat(context.Background(), port.DefaultTenant, "ffff"); !errors.Is(err, kind.ErrNoFile) {
+		t.Fatalf("an unknown file: %v", err)
+	}
+}

@@ -236,6 +236,9 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 	} else {
 		deps.Files = files.NewMemory()
 	}
+	if opts.Test {
+		deps.Files = files.Test{FileStore: deps.Files} // the tests' files pass without content
+	}
 	async, byStore, err := placeProjections(cfg, programs, stores)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
@@ -157,4 +158,19 @@ func (d *Dir) Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadC
 	p, _ := d.path(tenant, id)
 	r, err := os.Open(p)
 	return r, f, err
+}
+
+// Test is a store of a test mode engine: a test's file (its id starts with
+// "test-", as file(name:, media:, size:) of a test makes it) has no content,
+// and Stat says so; other files are the store's.
+type Test struct {
+	kind.FileStore
+}
+
+// Stat returns kind.ErrTestFile for a test's file.
+func (t Test) Stat(ctx context.Context, tenant port.Tenant, id string) (reasonr.File, error) {
+	if strings.HasPrefix(id, "test-") {
+		return reasonr.File{}, kind.ErrTestFile
+	}
+	return t.FileStore.Stat(ctx, tenant, id)
 }

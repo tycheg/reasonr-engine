@@ -138,5 +138,10 @@ type FileStore interface {
 // ErrNoFile: the tenant has no such file.
 var ErrNoFile = errors.New("no such file")
 
+// ErrTestFile: a test's file without content (file(name:, media:, size:)
+// of a *.test.rr), which a store of a test mode engine knows by its id: a
+// command keeps the value it was given.
+var ErrTestFile = errors.New("a test's file")
+
 // ErrFileTooLarge: the upload is larger than allowed.
 var ErrFileTooLarge = errors.New("the file is too large")

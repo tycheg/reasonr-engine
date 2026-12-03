@@ -13,7 +13,8 @@ import (
 // files checks the file arguments of a command (compiler plan 0028), alone
 // or in a list: each is a file of the tenant's store, and its value becomes
 // the stored one, so a client cannot claim another name, type or size. A
-// test's files have no content and pass as they are.
+// test's files have no content and pass as they are: from the test runner,
+// and through the API of a test mode engine, whose store knows them.
 func (k *Kernel) files(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, call *reasonr.CommandCall) (*kind.CommandResult, error) {
 	if k.cfg.Files == nil || call.Caller.Kind == reasonr.CallerTest || call.Event {
 		return nil, nil
@@ -37,6 +38,9 @@ func (k *Kernel) files(ctx context.Context, interp reasonr.Interpreter, tenant p
 	stored := func(v reasonr.Value) (reasonr.Value, bool, error) {
 		f, ok := reasonr.ParseFile(a.Text(v))
 		st, err := k.cfg.Files.Stat(ctx, tenant, f.ID)
+		if ok && errors.Is(err, kind.ErrTestFile) {
+			return v, true, nil // a test's file of a test mode engine
+		}
 		if !ok || errors.Is(err, kind.ErrNoFile) {
 			return reasonr.None, false, nil
 		}
