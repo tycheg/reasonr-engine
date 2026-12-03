@@ -67,7 +67,7 @@ func Check(cfg *config.Config, models map[string]*reasonr.Model, opts Options) [
 		checked string // the function that reads the projection in commands
 	}
 	projections := map[string]*projection{}
-	externals := map[string]bool{} // systems that have requests
+	externals := map[string]bool{} // systems that have requests or queries
 	systemRoles := false           // some external system has a role
 	for _, name := range names {
 		p := models[name]
@@ -82,7 +82,7 @@ func Check(cfg *config.Config, models map[string]*reasonr.Model, opts Options) [
 			case reasonr.TypeExternal:
 				systemRoles = systemRoles || ti.Role != ""
 				for _, mi := range ti.Methods {
-					if mi.Kind == reasonr.MethodRequest {
+					if mi.Kind == reasonr.MethodRequest || mi.Kind == reasonr.MethodQuery {
 						externals[ti.Short()] = true
 					}
 				}
@@ -129,7 +129,7 @@ func Check(cfg *config.Config, models map[string]*reasonr.Model, opts Options) [
 	_, hasDefault := cfg.Integrations["default"]
 	for name := range cfg.Integrations {
 		if name != "default" && !externals[name] {
-			c.add(NoSystem, "error", cfg.Line("integrations", name), "the tenant models have no external system %s with requests", name)
+			c.add(NoSystem, "error", cfg.Line("integrations", name), "the tenant models have no external system %s with requests or queries", name)
 		}
 	}
 	sys := make([]string, 0, len(externals))

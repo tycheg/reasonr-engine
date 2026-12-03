@@ -196,6 +196,7 @@ func TestCheckPersonal(t *testing.T) {
 func TestCheckIntegrations(t *testing.T) {
 	roles := compile(t, "role matching\n\nexternal(matching) Matching\n  request find(n int)\n")
 	plain := compile(t, "external Matching\n  request find(n int)\n")
+	queries := compile(t, "role geocoder\n\nvalue Place\n  label string\n\nexternal(geocoder) Geocoder\n  query suggest(text string) list<Place>\n")
 	run := func(yaml string, p *reasonr.Model, opts Options) string {
 		t.Helper()
 		cfg, err := config.Decode([]byte(yaml))
@@ -222,6 +223,9 @@ func TestCheckIntegrations(t *testing.T) {
 		{"integrations:\n  auth: { key_env: K }\n  default: { type: http, url: x }\n", roles, false, ""},
 		{any, plain, false, "C0004:0 C0011:4"},
 		{any, roles, false, "C0004:0"},
+		// A system of queries alone has a transport of its own.
+		{"integrations:\n  default: { type: http, url: x }\n  Geocoder: { type: http, url: y }\n", queries, true, ""},
+		{"integrations:\n  default: { type: http, url: x }\n  Routing: { type: http, url: y }\n", queries, true, "C0005:3"},
 	} {
 		if got := run(c.yaml, c.p, Options{Test: c.test}); got != c.want {
 			t.Errorf("%s(test %v): %q, want %q", c.yaml, c.test, got, c.want)
