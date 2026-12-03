@@ -20,7 +20,7 @@ import (
 // writer and reader; the tests pass on the decoded values.
 func TestRoundTrip(t *testing.T) {
 	for _, c := range []port.Codec{codecstest.TLV, codecs.JSON} {
-		for _, m := range []struct{ dir, ext string }{{"taxi", ""}, {"taxi", "acme"}, {"bank", ""}} {
+		for _, m := range []struct{ dir, ext string }{{"taxi", ""}, {"taxi", "acme"}, {"bank", ""}, {"totals", ""}} {
 			t.Run(c.Name()+"/"+m.dir+m.ext, func(t *testing.T) {
 				model, err := reasonr.Build(testmodels.Dir(m.dir), reasonr.Options{Extension: m.ext, Test: true})
 				if err != nil {
@@ -134,4 +134,61 @@ func (d *codecDriver) EnableFeature(ctx context.Context, name string) error {
 		return errors.New("no feature flags")
 	}
 	return fd.EnableFeature(ctx, name)
+}
+
+// TestPages: a numbered page with its totals and total, and a request of a
+// page by its number, go through each codec and back (compiler plan 0026).
+func TestPages(t *testing.T) {
+	model, err := reasonr.Build(testmodels.Dir("totals"), reasonr.Options{Test: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := model.Schema()
+	row := s.Lookup("RideRow").Ref
+	a := reasonr.NewArena()
+	totals := func() reasonr.Value {
+		m := a.Mark()
+		a.Push(a.String("booked"))
+		a.Push(reasonr.Int(3))
+		return a.End(reasonr.KindMap, 0, m)
+	}
+	page := func(vals ...reasonr.Value) reasonr.Value {
+		m := a.Mark()
+		a.Push(a.End(reasonr.KindList, 0, a.Mark()))
+		a.Push(reasonr.None)
+		for _, v := range vals {
+			a.Push(v)
+		}
+		return a.End(reasonr.KindPage, 0, m)
+	}
+	req := func(vals ...reasonr.Value) reasonr.Value {
+		m := a.Mark()
+		a.Push(reasonr.Int(20))
+		a.Push(reasonr.None)
+		for _, v := range vals {
+			a.Push(v)
+		}
+		return a.End(reasonr.KindPageRequest, 0, m)
+	}
+	pageT := reasonr.Type{Kind: reasonr.KindPage, Elem: &reasonr.Type{Kind: reasonr.KindRecord, Ref: row}}
+	reqT := reasonr.Type{Kind: reasonr.KindPageRequest}
+	for _, c := range []port.Codec{codecstest.TLV, codecs.JSON} {
+		v := codecs.New(c, s, codecs.Options{})
+		for _, x := range []struct {
+			t reasonr.Type
+			v reasonr.Value
+		}{
+			{pageT, page()}, {pageT, page(totals())}, {pageT, page(reasonr.None, reasonr.Int(41))}, {pageT, page(totals(), reasonr.Int(41))},
+			{reqT, req()}, {reqT, req(reasonr.Int(3))},
+		} {
+			data, err := v.Append(nil, a, x.t, x.v)
+			if err != nil {
+				t.Fatalf("%s: %s: %v", c.Name(), a.Format(x.v), err)
+			}
+			back, err := v.Decode(a, x.t, data)
+			if err != nil || !reasonr.Equal(a, back, a, x.v) {
+				t.Errorf("%s: %s: back %s, %v", c.Name(), a.Format(x.v), a.Format(back), err)
+			}
+		}
+	}
 }

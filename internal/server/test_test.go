@@ -33,7 +33,7 @@ func TestTest(t *testing.T) {
 	}{
 		{[]string{"test", "--check-determinism", taxi, bank}, 0, "[acme]\ttests: 36"},
 		{[]string{"test", "-v", "--run", "unique", taxi}, 0, "error plateTaken"},
-		{[]string{"test", broken}, 1, "failed: 9 of 11"},
+		{[]string{"test", broken}, 1, "failed: 10 of 12"},
 		{[]string{"test", "--format", "json", "--run", "Passes", broken}, 0, `"passed": 1`},
 		{[]string{"test", "--format", "xml", broken}, 2, ""},
 		{[]string{"test", "--run", "(", broken}, 2, ""},

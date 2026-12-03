@@ -4,7 +4,7 @@
     {
       "module": "broken",
       "passed": 2,
-      "failed": 9,
+      "failed": 10,
       "tests": [
         {
           "name": "An error in given",
@@ -275,7 +275,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 70,
               "step": "[c1].Split(parts: 0) as b1",
-              "message": "[c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:49) div.i32: division by zero\n\tcalled from Cart.Split (shop.rr:46)"
+              "message": "[c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:55) div.i32: division by zero\n\tcalled from Cart.Split (shop.rr:52)"
             }
           ],
           "steps": [
@@ -353,9 +353,56 @@
           ]
         },
         {
-          "name": "Passes",
+          "name": "No row has the fields, and one has those it should not",
           "file": "testdata/broken/shop.test.rr",
           "line": 96,
+          "passed": false,
+          "durationMs": 0,
+          "failures": [
+            {
+              "kind": "rows",
+              "section": "then",
+              "file": "testdata/broken/shop.test.rr",
+              "line": 102,
+              "step": "Cart.Mine() as b1 contains (cartId: c1, items: 1)",
+              "expected": "contains",
+              "actual": [
+                "CartRow(cartId: c1, items: 0)"
+              ],
+              "message": "Cart.Mine() as b1 contains (cartId: c1, items: 1): no row has them; the rows: CartRow(cartId: c1, items: 0)"
+            },
+            {
+              "kind": "rows",
+              "section": "then",
+              "file": "testdata/broken/shop.test.rr",
+              "line": 103,
+              "step": "Cart.Mine() as b1 excludes (cartId: c1)",
+              "expected": "excludes",
+              "actual": [
+                "CartRow(cartId: c1, items: 0)"
+              ],
+              "message": "Cart.Mine() as b1 excludes (cartId: c1): a row has them: CartRow(cartId: c1, items: 0)"
+            }
+          ],
+          "steps": [
+            {
+              "section": "given",
+              "text": "[c1].Open() as b1"
+            },
+            {
+              "section": "when",
+              "text": "Cart.Mine() as b1"
+            },
+            {
+              "section": "then",
+              "text": "Cart.Mine() as b1"
+            }
+          ]
+        },
+        {
+          "name": "Passes",
+          "file": "testdata/broken/shop.test.rr",
+          "line": 105,
           "passed": true,
           "durationMs": 0,
           "steps": [
@@ -386,7 +433,7 @@
         {
           "name": "A rule reads entity fields",
           "file": "testdata/broken/shop.test.rr",
-          "line": 109,
+          "line": 118,
           "passed": true,
           "durationMs": 0,
           "steps": [

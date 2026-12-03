@@ -47,8 +47,8 @@
 === RUN   An execution fault
     given [c1].Open() as b1
 --- FAIL: An execution fault
-    testdata/broken/shop.test.rr:70: when: [c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:49) div.i32: division by zero
-    	called from Cart.Split (shop.rr:46)
+    testdata/broken/shop.test.rr:70: when: [c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:55) div.i32: division by zero
+    	called from Cart.Split (shop.rr:52)
 === RUN   A command a fake called answers with an error
     given Payments.Enable()
     given [c1].Open() as b1
@@ -62,6 +62,13 @@
     given [c1].Open() as b1
 --- FAIL: The fake and the model call each other endlessly
     testdata/broken/shop.test.rr:92: when: [c1].Add(price: 10) as b1 — runtime failure: the fake cascade is longer than 1000 units of work: the fake and the model call each other endlessly
+=== RUN   No row has the fields, and one has those it should not
+    given [c1].Open() as b1
+    when  Cart.Mine() as b1
+    then  Cart.Mine() as b1
+--- FAIL: No row has the fields, and one has those it should not
+    testdata/broken/shop.test.rr:102: then: Cart.Mine() as b1 contains (cartId: c1, items: 1): no row has them; the rows: CartRow(cartId: c1, items: 0)
+    testdata/broken/shop.test.rr:103: then: Cart.Mine() as b1 excludes (cartId: c1): a row has them: CartRow(cartId: c1, items: 0)
 === RUN   Passes
     given [b1].Join() as b1
     given [c1].Open() as b1
@@ -81,4 +88,4 @@
     when  [c1].Split(parts: 2) as b1
     then  Cart.Card(cartId: c1) as b1
 --- PASS: A rule reads entity fields
-FAIL	broken	failed: 9 of 11
+FAIL	broken	failed: 10 of 12

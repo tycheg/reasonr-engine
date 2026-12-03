@@ -7,6 +7,10 @@ value CartCard
   items int
   total decimal
 
+value CartRow
+  cartId Cart.Id
+  items int
+
 actor Buyer
   id uuid
 
@@ -20,6 +24,8 @@ aggregate Cart
   owner Buyer.Id?
   items int
   total decimal
+
+  index byOwner(owner)
 
   command(Buyer) Open()
     if [id]
@@ -69,6 +75,12 @@ aggregate Cart
       cartNotFound()
       return
     return CartCard(items: c.items, total: c.total)
+
+  query(Buyer) Mine() list<CartRow>
+    return [Cart]
+      .where(owner == me)
+      .limit(10)
+      .select(CartRow(cartId: id, items: items))
 
 external(payments) Payments
   request hold(cartId Cart.Id, amount decimal)

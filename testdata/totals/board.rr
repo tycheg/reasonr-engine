@@ -7,6 +7,10 @@ enum RideState
   riding
   done
 
+value RideRow
+  rideId Ride.Id
+  state RideState
+
 value Counts
   shown int
   booked int
@@ -31,6 +35,12 @@ aggregate Ride
 
   event started()
     state = riding
+
+  query(admin) Rides(inCity string, pageReq PageRequest) page<RideRow>
+    return [Ride]
+      .where(city == inCity)
+      .page(pageReq)
+      .select(RideRow(rideId: id, state: state))
 
   query(admin) Board(inCity string, pageReq PageRequest) Counts
     let p = [Ride]

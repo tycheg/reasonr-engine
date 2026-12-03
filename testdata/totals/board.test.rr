@@ -11,3 +11,15 @@ test "Totals count by state under the same conditions"
   then
     Ride.Board(inCity: "Austin").as(admin).matches(shown: 2, booked: 1, riding: 1, done: 0)
     Ride.Board(inCity: "Dallas").as(admin).matches(shown: 1, booked: 1, riding: 0)
+
+test "The rows of a page: one has the fields, none has others"
+  given
+    [r1].Book(at: "Austin").as(admin)
+    [r2].Book(at: "Austin").as(admin)
+    [r3].Book(at: "Dallas").as(admin)
+    [r2].Start().as(admin)
+  then
+    Ride.Rides(inCity: "Austin").as(admin).contains(rideId: r2, state: riding)
+    Ride.Rides(inCity: "Austin").as(admin).contains(rideId: r1, state: booked)
+    Ride.Rides(inCity: "Austin").as(admin).excludes(rideId: r3)
+    Ride.Rides(inCity: "Austin").as(admin).excludes(rideId: r1, state: riding)

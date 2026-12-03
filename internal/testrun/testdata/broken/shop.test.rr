@@ -93,6 +93,15 @@ test "The fake and the model call each other endlessly"
   then
     notification(itemAdded(items: 1))
 
+test "No row has the fields, and one has those it should not"
+  let b1 = new Buyer.Id
+  let c1 = new Cart.Id
+  given
+    [c1].Open().as(b1)
+  then
+    Cart.Mine().as(b1).contains(cartId: c1, items: 1)
+    Cart.Mine().as(b1).excludes(cartId: c1)
+
 test "Passes"
   let b1 = new Buyer.Id
   let c1 = new Cart.Id

@@ -22,6 +22,9 @@ var (
 	msgMissReq   = "no external request %s; sent: %s"
 	msgMismatch  = "%s: field %s = %s, expected %s"
 	msgNoResult  = "%s: result is %s, expected %s"
+	msgNoRow     = "%s: no row has them; the rows: %s"
+	msgNoRows    = "%s: no row has them; there are no rows"
+	msgARow      = "%s: a row has them: %s"
 	msgFake      = "a fake called %s — errors: %s"
 	msgUI        = "the action is not available in the UI: %s"
 	msgRun       = "run %d (%s): "
@@ -67,6 +70,15 @@ func Message(f *reasonr.Failure) string {
 		s = fmt.Sprintf(msgMismatch, f.Step, f.Field, first(f.Actual), f.Expected)
 	case reasonr.FailNoResult:
 		s = fmt.Sprintf(msgNoResult, f.Step, first(f.Actual), f.Expected)
+	case reasonr.FailRows:
+		switch {
+		case f.Expected == "excludes":
+			s = fmt.Sprintf(msgARow, f.Step, first(f.Actual))
+		case len(f.Actual) == 0:
+			s = fmt.Sprintf(msgNoRows, f.Step)
+		default:
+			s = fmt.Sprintf(msgNoRow, f.Step, list(f.Actual))
+		}
 	case reasonr.FailFake:
 		s = fmt.Sprintf(msgFake, f.Step, list(f.Actual))
 	case reasonr.FailUI:
