@@ -53,6 +53,11 @@ aggregate Job
   command(admin) Jump()
     finished()
 
+  ## The states listed are alternatives
+  @when(assigned, confirmed)
+  command(admin) Drop()
+    cancelled()
+
   command remind()
     match status
       searching, offered, assigned
@@ -75,6 +80,9 @@ aggregate Job
 
   event finished()
     status = done
+
+  event cancelled()
+    status = cancelled
 
   event reminded()
     reminders = reminders + 1

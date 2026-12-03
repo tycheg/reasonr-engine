@@ -58,3 +58,26 @@ test "No reminders once confirmed"
     clock(+46m)
   then
     Job.View(jobId: j1).as(admin).matches(status: confirmed, reminders: 1)
+
+test "Drop in either listed state"
+  let j2 = new Job.Id
+  given
+    [j1].Open().as(admin)
+    [j1].Assign().as(admin)
+    [j2].Open().as(admin)
+    [j2].Assign().as(admin)
+    [j2].Confirm().as(admin)
+    [j1].Drop().as(admin)
+  when
+    [j2].Drop().as(admin)
+  then
+    Job.View(jobId: j1).as(admin).matches(status: cancelled)
+    Job.View(jobId: j2).as(admin).matches(status: cancelled)
+
+test "Drop not in a listed state"
+  given
+    [j1].Open().as(admin)
+  when
+    [j1].Drop().as(admin)
+  then
+    error(wrongState(machine: "status", current: "searching"))
