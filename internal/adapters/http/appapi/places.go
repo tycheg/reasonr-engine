@@ -97,7 +97,7 @@ func (s *Server) placeQuery(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	defer out.Release()
 	if len(out.Errors) > 0 {
-		s.rejected(w, r, q, out.Arena, out.Errors)
+		s.rejected(w, r, q, out.Arena, out.Errors, httpapi.ErrorStatus(out.Errors))
 		return
 	}
 	st := &State{}
@@ -164,7 +164,8 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	args, err := q.codec.DecodeArgs(q.a, mi.Params, body.Args)
 	if err != nil {
-		invalidArgs(w, err)
+		path, rule := httpapi.ErrorPath(err)
+		writeJSON(w, http.StatusOK, invalidBody(path, rule))
 		return
 	}
 	res, err := s.x.Command(r.Context(), &kind.CommandRequest{Tenant: q.tenant, Idempotency: r.Header.Get("Idempotency-Key"),
@@ -175,7 +176,7 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	defer res.Release()
 	if len(res.Errors) > 0 {
-		s.rejected(w, r, q, res.Arena, res.Errors)
+		s.rejected(w, r, q, res.Arena, res.Errors, http.StatusOK)
 		return
 	}
 	b := append([]byte(`{"status":"accepted","position":"`), strconv.FormatUint(uint64(res.Position), 10)...)
@@ -200,8 +201,10 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 	writeJSON(w, http.StatusOK, append(b, "]}"...))
 }
 
-// rejected answers business errors as the model API does.
-func (s *Server) rejected(w http.ResponseWriter, r *http.Request, q *req, a *reasonr.Arena, errs []reasonr.BusinessError) {
+// rejected answers business errors as the model API does, with the status
+// given: a rejected command is 200, an answer the form shows rather than a
+// failed request the browser logs; a query keeps the model API's status.
+func (s *Server) rejected(w http.ResponseWriter, r *http.Request, q *req, a *reasonr.Arena, errs []reasonr.BusinessError, status int) {
 	b := []byte(`{"status":"rejected","errors":[`)
 	for i, be := range errs {
 		if i > 0 {
@@ -213,7 +216,7 @@ func (s *Server) rejected(w http.ResponseWriter, r *http.Request, q *req, a *rea
 			return
 		}
 	}
-	writeJSON(w, httpapi.ErrorStatus(errs), append(b, "]}"...))
+	writeJSON(w, status, append(b, "]}"...))
 }
 
 // invalidArgs answers 400 for an argument decoding error.

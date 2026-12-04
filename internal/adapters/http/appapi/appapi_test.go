@@ -268,7 +268,9 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("by key: %d %s", r.status, r.raw)
 	}
 	// A business error — as in the model API.
-	if r := e.do("POST", "/app/Admin/AdminOrder/"+edit, adminS, `{"target":"`+o1+`","args":{"orderRoute":`+ride+`}}`); r.status != http.StatusBadRequest {
+	// A rejected command is an answer the form shows, not a failed request.
+	if r := e.do("POST", "/app/Admin/AdminOrder/"+edit, adminS, `{"target":"`+o1+`","args":{"orderRoute":`+ride+`}}`); r.status != http.StatusOK ||
+		!strings.Contains(r.raw, `"status":"rejected"`) || !strings.Contains(r.raw, `"path":"requestedClass"`) {
 		t.Errorf("without an argument: %d %s", r.status, r.raw)
 	}
 	// Not a place: the card is a query, a POST to it is 404; no node; another app's screen.

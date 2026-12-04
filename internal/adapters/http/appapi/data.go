@@ -593,9 +593,14 @@ func contains(list []string, s string) bool {
 
 // invalid answers 400 invalidArgument(path, rule).
 func invalid(w http.ResponseWriter, path, rule string) {
+	writeJSON(w, http.StatusBadRequest, invalidBody(path, rule))
+}
+
+// invalidBody is a rejection with invalidArgument(path, rule).
+func invalidBody(path, rule string) []byte {
 	body, _ := json.Marshal(map[string]any{"status": "rejected", "errors": []any{
 		map[string]any{"name": "invalidArgument", "args": map[string]string{"path": path, "rule": rule}}}})
-	writeJSON(w, http.StatusBadRequest, body)
+	return body
 }
 
 // fail answers 500 and logs the reason.
