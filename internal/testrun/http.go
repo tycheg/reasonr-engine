@@ -51,6 +51,9 @@ type HTTPDriver struct {
 	offset time.Duration
 	// moved is how far the test moved the tenant's clock (not a demo's).
 	moved time.Duration
+	// start is an ephemeral tenant's clock at its creation; it stands
+	// still but for the test's moves. Zero for a tenant made elsewhere.
+	start time.Time
 	// observe is the path of a virtual user of a performance test (RFC
 	// §27.6): each /api call is measured, nothing is captured.
 	observe func(method string, d time.Duration, status int, err error)
@@ -74,7 +77,10 @@ func NewHTTPDriver(ctx context.Context, base, model string, s *reasonr.Schema) (
 	d := &HTTPDriver{base: strings.TrimRight(base, "/"), client: &http.Client{Timeout: 30 * time.Second}, s: s,
 		codec: codecs.JSONOf(s, codecs.Options{}), a: reasonr.NewArena()}
 	var res struct{ Tenant string }
-	req := map[string]string{}
+	// The driver sets the clock, so a test's now is the tenant's to the
+	// microsecond: a timer at now + 2h fires on clock(+2h).
+	d.start = time.Now().UTC().Truncate(time.Microsecond)
+	req := map[string]string{"now": d.start.Format(time.RFC3339Nano)}
 	if model != Base {
 		req["extension"] = model
 	}
@@ -528,9 +534,15 @@ func (d *HTTPDriver) Query(ctx context.Context, call reasonr.QueryCall) (*reason
 	return st, nil
 }
 
-// Now is the scenario clock as the server keeps it: the time and the moves
-// of the tenant's clock (reasonr.ClockDriver).
-func (d *HTTPDriver) Now() time.Time { return time.Now().UTC().Add(d.offset + d.moved) }
+// Now is the scenario clock as the server keeps it (reasonr.ClockDriver):
+// an ephemeral tenant's start and the test's moves; else the time with the
+// offset and the moves.
+func (d *HTTPDriver) Now() time.Time {
+	if !d.start.IsZero() {
+		return d.start.Add(d.moved)
+	}
+	return time.Now().UTC().Add(d.offset + d.moved)
+}
 
 // Advance moves the tenant clock; timers fire on the server (reasonr.Driver).
 func (d *HTTPDriver) Advance(ctx context.Context, dur time.Duration) (*reasonr.Step, error) {
