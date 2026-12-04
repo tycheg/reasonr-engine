@@ -9,6 +9,16 @@ test "History is newest first with the arguments as text"
   then
     Account.Look(accountId: a1, n: 10).as(clerk).matches(count: 2, newest: "deposited", oldest: "opened", amount: "10.5", owner: "Ann")
 
+test "An event reads by its title, one without a title by its name in words"
+  given
+    [a1].Open(name: "Ann").as(clerk)
+    [a1].Deposit(amount: 10.50).as(clerk)
+    [a2].Open(name: "Bob").as(clerk)
+    [a2].Close().as(clerk)
+  then
+    Account.Look(accountId: a1, n: 10).as(clerk).matches(newestText: "10.5 deposited", oldestText: "Opened for Ann")
+    Account.Look(accountId: a2, n: 10).as(clerk).matches(newestText: "Closed")
+
 test "The newest n"
   given
     [a1].Open(name: "Ann").as(clerk)

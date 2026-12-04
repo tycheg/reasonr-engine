@@ -6,33 +6,42 @@
     testdata/broken/shop.test.rr:6: given: [c1].Open() as b1 — errors: alreadyOpen
 === RUN   No expected error
     given [c1].Open() as b1
-    when  [c1].Add(price: 10) as b1
+    when  b1: Add an item for 10
+          [c1].Add(price: 10) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 10)
 --- FAIL: No expected error
-    testdata/broken/shop.test.rr:20: then: expected error badPrice(price: 10), got: none
+    testdata/broken/shop.test.rr:20: then: b1: Add an item for 10
+        expected error badPrice(price: 10), got: none
 === RUN   An unexpected error
     given [c1].Open() as b1
-    when  [c1].Add(price: -1) as b1
-          error badPrice(price: -1)
+    when  b1: Add an item for -1
+          [c1].Add(price: -1) as b1
+          error badPrice(price: -1): -1 is not a price
     then  Cart.Card(cartId: c1) as b1
 --- FAIL: An unexpected error
     testdata/broken/shop.test.rr:28: when: unexpected error badPrice(price: -1)
 === RUN   No notification and request
     given [c1].Open() as b1
-    when  [c1].Add(price: 10) as b1
+    when  b1: Add an item for 10
+          [c1].Add(price: 10) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 10)
 --- FAIL: No notification and request
-    testdata/broken/shop.test.rr:41: then: no notification itemAdded(items: 2); sent: itemAdded(items: 1) to b1
-    testdata/broken/shop.test.rr:42: then: no notification itemAdded(items: 1) to b2; sent: itemAdded(items: 1) to b1
-    testdata/broken/shop.test.rr:43: then: no external request Payments.hold(cartId: c1, amount: 11); sent: Payments.hold(cartId: c1, amount: 10)
+    testdata/broken/shop.test.rr:41: then: b1: Add an item for 10
+        no notification itemAdded(items: 2); sent: itemAdded(items: 1) to b1
+    testdata/broken/shop.test.rr:42: then: b1: Add an item for 10
+        no notification itemAdded(items: 1) to b2; sent: itemAdded(items: 1) to b1
+    testdata/broken/shop.test.rr:43: then: b1: Add an item for 10
+        no external request Payments.hold(cartId: c1, amount: 11); sent: Payments.hold(cartId: c1, amount: 10)
 === RUN   Fields do not match
     given [c1].Open() as b1
-    given [c1].Add(price: 10) as b1
+    given b1: Add an item for 10
+          [c1].Add(price: 10) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 10)
-    when  [c1].Add(price: 5) as b1
+    when  b1: Add an item for 5
+          [c1].Add(price: 5) as b1
           notification itemAdded(items: 2) to b1
           request Payments.hold(cartId: c1, amount: 5)
     then  Cart.Card(cartId: c1) as b1
@@ -47,21 +56,24 @@
 === RUN   An execution fault
     given [c1].Open() as b1
 --- FAIL: An execution fault
-    testdata/broken/shop.test.rr:70: when: [c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:55) div.i32: division by zero
-    	called from Cart.Split (shop.rr:52)
+    testdata/broken/shop.test.rr:70: when: [c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:56) div.i32: division by zero
+    	called from Cart.Split (shop.rr:53)
 === RUN   A command a fake called answers with an error
     given Payments.Enable()
     given [c1].Open() as b1
-    when  [c1].Add(price: 200) as b1
+    when  b1: Add an item for 200
+          [c1].Add(price: 200) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 200)
 --- FAIL: A command a fake called answers with an error
-    testdata/broken/shop.test.rr:81: when: a fake called [c1].Held(amount: 200) (Payments) — errors: badPrice(price: 200)
+    testdata/broken/shop.test.rr:81: when: b1: Add an item for 200
+        a fake called [c1].Held(amount: 200) (Payments) — errors: badPrice(price: 200)
 === RUN   The fake and the model call each other endlessly
     given Payments.Enable()
     given [c1].Open() as b1
 --- FAIL: The fake and the model call each other endlessly
-    testdata/broken/shop.test.rr:92: when: [c1].Add(price: 10) as b1 — runtime failure: the fake cascade is longer than 1000 units of work: the fake and the model call each other endlessly
+    testdata/broken/shop.test.rr:92: when: b1: Add an item for 10
+        [c1].Add(price: 10) as b1 — runtime failure: the fake cascade is longer than 1000 units of work: the fake and the model call each other endlessly
 === RUN   No row has the fields, and one has those it should not
     given [c1].Open() as b1
     when  Cart.Mine() as b1
@@ -72,17 +84,20 @@
 === RUN   Passes
     given [b1].Join() as b1
     given [c1].Open() as b1
-    when  [c1].Add(price: 10) as b1
+    when  b1: Add an item for 10
+          [c1].Add(price: 10) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 10)
     then  Cart.Card(cartId: c1) as b1
 --- PASS: Passes
 === RUN   A rule reads entity fields
     given [c1].Open() as b1
-    given [c1].Add(price: 10) as b1
+    given b1: Add an item for 10
+          [c1].Add(price: 10) as b1
           notification itemAdded(items: 1) to b1
           request Payments.hold(cartId: c1, amount: 10)
-    given [c1].Add(price: 20) as b1
+    given b1: Add an item for 20
+          [c1].Add(price: 20) as b1
           notification itemAdded(items: 2) to b1
           request Payments.hold(cartId: c1, amount: 20)
     when  [c1].Split(parts: 2) as b1

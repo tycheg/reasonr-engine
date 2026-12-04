@@ -33,6 +33,7 @@ aggregate Cart
       return
     opened(buyer: me)
 
+  @title("Add an item for {price}")
   command(owner) Add(price decimal)
     if price <= 0
       badPrice(price: price)
@@ -66,6 +67,7 @@ aggregate Cart
   notification itemAdded(items int)
 
   error alreadyOpen
+  @title("{price} is not a price")
   error badPrice(price decimal)
   error cartNotFound
 

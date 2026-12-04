@@ -103,8 +103,16 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 		if verbose {
 			fmt.Fprintf(&b, "=== RUN   %s\n", t.Name)
 			for _, st := range t.Steps {
-				fmt.Fprintf(&b, "    %-5s %s\n", st.Section, st.Text)
-				for _, e := range st.Errors {
+				// A step with a title reads as people say it, its code below.
+				if st.Says != "" {
+					fmt.Fprintf(&b, "    %-5s %s\n          %s\n", st.Section, st.Says, st.Text)
+				} else {
+					fmt.Fprintf(&b, "    %-5s %s\n", st.Section, st.Text)
+				}
+				for i, e := range st.Errors {
+					if i < len(st.ErrorSays) && st.ErrorSays[i] != "" {
+						e += ": " + st.ErrorSays[i]
+					}
 					fmt.Fprintf(&b, "          error %s\n", e)
 				}
 				for _, n := range st.Notifications {
@@ -121,6 +129,9 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 			for j := range t.Failures {
 				f := &t.Failures[j]
 				msg := strings.ReplaceAll(Message(f), "\n", "\n    ")
+				if f.Says != "" {
+					msg = f.Says + "\n        " + strings.ReplaceAll(msg, "\n    ", "\n        ")
+				}
 				fmt.Fprintf(&b, "    %s:%d: %s: %s\n", f.File, f.Line, f.Section, msg)
 			}
 		case verbose:
@@ -185,6 +196,7 @@ type jsonFailure struct {
 	File     string   `json:"file"`
 	Line     int      `json:"line"`
 	Step     string   `json:"step,omitempty"`
+	Says     string   `json:"says,omitempty"`
 	Field    string   `json:"field,omitempty"`
 	Expected string   `json:"expected,omitempty"`
 	Actual   []string `json:"actual,omitempty"`
@@ -196,9 +208,21 @@ type jsonFailure struct {
 type jsonStep struct {
 	Section       string   `json:"section"`
 	Text          string   `json:"text"`
+	Says          string   `json:"says,omitempty"`
 	Errors        []string `json:"errors,omitempty"`
+	ErrorSays     []string `json:"errorSays,omitempty"`
 	Notifications []string `json:"notifications,omitempty"`
 	Requests      []string `json:"requests,omitempty"`
+}
+
+// says drops the errors' texts when no error has one.
+func says(list []string) []string {
+	for _, s := range list {
+		if s != "" {
+			return list
+		}
+	}
+	return nil
 }
 
 // WriteJSON prints the reports of the models as one object (the format is
@@ -216,14 +240,14 @@ func WriteJSON(w io.Writer, reps []*Report, verbose bool) error {
 			for j := range t.Failures {
 				f := &t.Failures[j]
 				jt.Failures = append(jt.Failures, jsonFailure{
-					Kind: f.Kind.String(), Section: f.Section.String(), File: f.File, Line: f.Line, Step: f.Step, Field: f.Field,
+					Kind: f.Kind.String(), Section: f.Section.String(), File: f.File, Line: f.Line, Step: f.Step, Says: f.Says, Field: f.Field,
 					Expected: f.Expected, Actual: f.Actual, Message: Message(f), Run: f.Run, Driver: f.Driver,
 				})
 			}
 			if verbose {
 				for _, st := range t.Steps {
 					jt.Steps = append(jt.Steps, jsonStep{
-						Section: st.Section.String(), Text: st.Text, Errors: st.Errors,
+						Section: st.Section.String(), Text: st.Text, Says: st.Says, Errors: st.Errors, ErrorSays: says(st.ErrorSays),
 						Notifications: st.Notifications, Requests: st.Requests,
 					})
 				}

@@ -8,6 +8,7 @@ enum AccountStatus
 
 value AccountEvent
   name string
+  text string
   at timestamp
   args map<string, string>
 
@@ -17,6 +18,8 @@ value Look
   oldest string
   amount string
   owner string
+  newestText string
+  oldestText string
 
 aggregate Account
   id uuid
@@ -32,9 +35,11 @@ aggregate Account
   command(clerk) Deposit(amount decimal)
     deposited(amount: amount)
 
+  @title("Opened for {name}")
   event opened(name string)
     owner = name
 
+  @title("{amount} deposited")
   event deposited(amount decimal)
     balance = balance + amount
 
@@ -55,4 +60,5 @@ aggregate Account
     let rows = Account.Recent(accountId: accountId, n: n)
     let newest = rows.first
     let oldest = rows.last
-    return Look(count: rows.count, newest: newest?.name ?? "", oldest: oldest?.name ?? "", amount: newest?.args?.get("amount") ?? "", owner: oldest?.args?.get("name") ?? "")
+    return Look(count: rows.count, newest: newest?.name ?? "", oldest: oldest?.name ?? "", amount: newest?.args?.get("amount") ?? "", owner: oldest?.args?.get("name") ?? "",
+      newestText: newest?.text ?? "", oldestText: oldest?.text ?? "")

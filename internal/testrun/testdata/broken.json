@@ -52,6 +52,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 20,
               "step": "error badPrice(price: 10)",
+              "says": "b1: Add an item for 10",
               "expected": "badPrice(price: 10)",
               "message": "expected error badPrice(price: 10), got: none"
             }
@@ -64,6 +65,7 @@
             {
               "section": "when",
               "text": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -99,8 +101,12 @@
             {
               "section": "when",
               "text": "[c1].Add(price: -1) as b1",
+              "says": "b1: Add an item for -1",
               "errors": [
                 "badPrice(price: -1)"
+              ],
+              "errorSays": [
+                "-1 is not a price"
               ]
             },
             {
@@ -122,6 +128,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 41,
               "step": "notification itemAdded(items: 2)",
+              "says": "b1: Add an item for 10",
               "expected": "itemAdded(items: 2)",
               "actual": [
                 "itemAdded(items: 1) to b1"
@@ -134,6 +141,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 42,
               "step": "notification itemAdded(items: 1) to b2",
+              "says": "b1: Add an item for 10",
               "expected": "itemAdded(items: 1) to b2",
               "actual": [
                 "itemAdded(items: 1) to b1"
@@ -146,6 +154,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 43,
               "step": "request Payments.hold(cartId: c1, amount: 11)",
+              "says": "b1: Add an item for 10",
               "expected": "Payments.hold(cartId: c1, amount: 11)",
               "actual": [
                 "Payments.hold(cartId: c1, amount: 10)"
@@ -161,6 +170,7 @@
             {
               "section": "when",
               "text": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -199,6 +209,7 @@
             {
               "section": "given",
               "text": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -209,6 +220,7 @@
             {
               "section": "when",
               "text": "[c1].Add(price: 5) as b1",
+              "says": "b1: Add an item for 5",
               "notifications": [
                 "itemAdded(items: 2) to b1"
               ],
@@ -275,7 +287,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 70,
               "step": "[c1].Split(parts: 0) as b1",
-              "message": "[c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:55) div.i32: division by zero\n\tcalled from Cart.Split (shop.rr:52)"
+              "message": "[c1].Split(parts: 0) as b1 — runtime failure: vm: Cart.share (shop.rr:56) div.i32: division by zero\n\tcalled from Cart.Split (shop.rr:53)"
             }
           ],
           "steps": [
@@ -298,6 +310,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 81,
               "step": "[c1].Held(amount: 200) (Payments)",
+              "says": "b1: Add an item for 200",
               "actual": [
                 "badPrice(price: 200)"
               ],
@@ -316,6 +329,7 @@
             {
               "section": "when",
               "text": "[c1].Add(price: 200) as b1",
+              "says": "b1: Add an item for 200",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -338,6 +352,7 @@
               "file": "testdata/broken/shop.test.rr",
               "line": 92,
               "step": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "message": "[c1].Add(price: 10) as b1 — runtime failure: the fake cascade is longer than 1000 units of work: the fake and the model call each other endlessly"
             }
           ],
@@ -417,6 +432,7 @@
             {
               "section": "when",
               "text": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -444,6 +460,7 @@
             {
               "section": "given",
               "text": "[c1].Add(price: 10) as b1",
+              "says": "b1: Add an item for 10",
               "notifications": [
                 "itemAdded(items: 1) to b1"
               ],
@@ -454,6 +471,7 @@
             {
               "section": "given",
               "text": "[c1].Add(price: 20) as b1",
+              "says": "b1: Add an item for 20",
               "notifications": [
                 "itemAdded(items: 2) to b1"
               ],
