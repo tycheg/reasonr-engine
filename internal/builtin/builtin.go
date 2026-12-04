@@ -214,12 +214,18 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 // uiOptions reads ingress[].ui: the runtime build directory and OIDC
 // sign-in (RFC §22).
 func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
-	opts := appapi.Options{Catalog: d.UI, Test: d.Test, FileLinks: d.FileLinks}
+	opts := appapi.Options{Catalog: d.UI, Test: d.Test, FileLinks: d.FileLinks, Receipts: d.Test}
 	if n == nil {
 		return opts, nil
 	}
-	if err := n.Only("dir", "proxy", "auth", "map"); err != nil {
+	if err := n.Only("dir", "proxy", "auth", "map", "receipts"); err != nil {
 		return opts, err
+	}
+	// UI receipts (pilot plan F16): on in test mode, otherwise by ui.receipts.
+	if r, err := n.Bool("receipts", d.Test); err != nil {
+		return opts, err
+	} else {
+		opts.Receipts = r
 	}
 	if m := n.Get("map"); m != nil {
 		if err := m.Only("tiles", "attribution"); err != nil {

@@ -46,7 +46,10 @@ type env struct {
 	x   *counting
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, appapi.Options{}) }
+
+// newEnvWith is the taxi app API with options; the catalog is the model's.
+func newEnvWith(t *testing.T, opts appapi.Options) *env {
 	t.Helper()
 	mach, err := reasonr.Build(testmodels.Dir("taxi"), reasonr.Options{Test: true})
 	if err != nil {
@@ -63,7 +66,9 @@ func newEnv(t *testing.T) *env {
 	x := &counting{Executor: k}
 	cat := catalog{mach.Schema(): mach}
 	app := func(x kind.Executor, deps ports.EdgeDeps) http.Handler {
-		return appapi.New(x, deps, appapi.Options{Catalog: cat}).Handler()
+		o := opts
+		o.Catalog = cat
+		return appapi.New(x, deps, o).Handler()
 	}
 	s := httpapi.New(x, ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}}},
 		httpapi.Options{AllPublic: true, Handlers: map[string]func(kind.Executor, ports.EdgeDeps) http.Handler{"/app/": app, "/ui/": app}})
@@ -301,5 +306,24 @@ func TestPlaces(t *testing.T) {
 	found := e.ok(e.do("GET", "/app/Admin/AdminNewOrder/"+picker+"?param=search&args="+url.QueryEscape(`{"phoneNumber":"+79990000001"}`), adminS, ""))
 	if rows, _ := found.body["data"].([]any); len(rows) != 1 {
 		t.Errorf("customer search: %s", found.raw)
+	}
+}
+
+// TestReceipts: an app with receipts says so in its manifest and takes a
+// batch of them; without, the route is not there (pilot plan F16).
+func TestReceipts(t *testing.T) {
+	e := newEnvWith(t, appapi.Options{Receipts: true})
+	if m := e.ok(e.do("GET", "/app/Admin", adminS, "")); m.body["receipts"] != true {
+		t.Fatalf("the manifest does not ask for receipts: %v", m.body["receipts"])
+	}
+	batch := `{"receipts":[{"kind":"screen","name":"Ordering.AdminOrders"},{"kind":"error","name":"cannotCancel"}]}`
+	if r := e.do("POST", "/app/Admin/_receipts", adminS, batch); r.status != http.StatusNoContent {
+		t.Fatalf("a batch: %d %s", r.status, r.raw)
+	}
+	if r := e.do("POST", "/app/Admin/_receipts", adminS, `{"receipts":`); r.status != http.StatusBadRequest {
+		t.Fatalf("a broken batch: %d", r.status)
+	}
+	if r := newEnv(t).do("POST", "/app/Admin/_receipts", adminS, batch); r.status != http.StatusNotFound {
+		t.Fatalf("receipts off: %d", r.status)
 	}
 }

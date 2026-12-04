@@ -35,6 +35,10 @@ type Options struct {
 	// FileLinks signs the links of the files a screen shows (compiler plan
 	// 0028); nil — files have no links.
 	FileLinks *filelink.Links
+	// Receipts: the runtime sends what reached the user to
+	// POST /app/{app}/_receipts, counted in reasonr_ui_receipts_total
+	// (ingress.ui.receipts; on in test mode).
+	Receipts bool
 	// Test is the engine's test mode: "sign in as".
 	Test bool
 	// Dir is the runtime build directory (ingress.ui.dir); "" — Bundle, or
@@ -69,6 +73,7 @@ type OIDC struct {
 
 // Server is the app API over an executor.
 type Server struct {
+	receipts port.Counter // UI receipts (F16); nil without metrics
 	x    kind.Executor
 	auth ports.Authenticator
 	log  *slog.Logger
@@ -97,6 +102,10 @@ func New(x kind.Executor, deps ports.EdgeDeps, opts Options) *Server {
 	if s.log == nil {
 		s.log = telemetry.Discard()
 	}
+	if deps.Metrics != nil {
+		s.receipts = deps.Metrics.Counter("reasonr_ui_receipts_total",
+			"What reached the users of the apps: errors and notifications shown, screens opened", "app", "kind", "name")
+	}
 	return s
 }
 
@@ -105,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /app/_login", s.login)
 	mux.HandleFunc("GET /app/{app}", s.withApp(s.manifest))
+	mux.HandleFunc("POST /app/{app}/_receipts", s.withApp(s.receive))
 	mux.HandleFunc("GET /app/{app}/screens/{file}", s.withApp(s.screen))
 	mux.HandleFunc("GET /app/{app}/openapi.json", s.withApp(s.openapi))
 	mux.HandleFunc("GET /app/{app}/{screen}", s.withApp(s.data))
@@ -243,6 +253,7 @@ func lang(r *http.Request, ui *reasonr.UI, app *reasonr.UIApp) string {
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request, q *req) {
 	m := q.model.Manifest(q.app.Name, lang(r, q.model.UI(), q.app), platform(r))
 	m.Test = s.opts.Test
+	m.Receipts = s.opts.Receipts
 	m.Map = cmp.Or(s.opts.Map, DefaultMap)
 	m.Permissions, m.PermissionGroups = q.sc.Permissions, q.sc.PermissionGroups // for PermissionTree (plan 0029)
 	m.Scopes = grantable(q.sc.Scopes)                                           // for ScopeInput
@@ -359,4 +370,35 @@ func grantable(scopes []reasonr.ScopeInfo) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// receive is POST /app/{app}/_receipts: what reached the user of the app —
+// {"receipts": [{"kind": "error"|"notification"|"screen", "name": …}]} —
+// counted by kind and name (pilot plan F16). The names are the model's:
+// an unknown one is dropped, so the labels stay bounded.
+func (s *Server) receive(w http.ResponseWriter, r *http.Request, q *req) {
+	if !s.opts.Receipts {
+		http.NotFound(w, r)
+		return
+	}
+	var body struct {
+		Receipts []struct{ Kind, Name string } `json:"receipts"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || len(body.Receipts) > 100 {
+		http.Error(w, "a batch of at most 100 receipts is expected", http.StatusBadRequest)
+		return
+	}
+	for _, rc := range body.Receipts {
+		known := false
+		switch rc.Kind {
+		case "screen":
+			known = contains(q.app.Screens, rc.Name)
+		case "error", "notification":
+			known = rc.Name != "" && len(rc.Name) <= 64
+		}
+		if known && s.receipts != nil {
+			s.receipts.Add(1, q.app.Name, rc.Kind, rc.Name)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
