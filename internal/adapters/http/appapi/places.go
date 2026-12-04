@@ -17,6 +17,25 @@ import (
 // input too: the method checks access and rules (RFC §22.4).
 
 // placeNode finds the screen and the node: by node number or key.
+// placeOf is the bound node nearest to node id among its ancestors and
+// itself: the place a field's primitive belongs to.
+func placeOf(nodes []reasonr.UINode, id int, place *reasonr.UINode) (*reasonr.UINode, bool) {
+	for i := range nodes {
+		n := &nodes[i]
+		p := place
+		if n.Bind != nil {
+			p = n
+		}
+		if n.ID == id {
+			return p, true
+		}
+		if found, ok := placeOf(n.Children, id, p); ok {
+			return found, true
+		}
+	}
+	return nil, false
+}
+
 func placeNode(r *http.Request, q *req) (*reasonr.UIScreen, *reasonr.UINode) {
 	sc := q.model.UI().Screen(r.PathValue("screen"))
 	if sc == nil || !contains(q.app.Screens, sc.Name) {
@@ -45,13 +64,20 @@ func byKey(nodes []reasonr.UINode, key string) *reasonr.UINode {
 // a place query — the next page, filters — or a primitive's query
 // parameter (search of EntityPicker).
 func (s *Server) placeQuery(w http.ResponseWriter, r *http.Request, q *req) {
-	_, n := placeNode(r, q)
+	sc, n := placeNode(r, q)
 	if n == nil {
 		http.NotFound(w, r)
 		return
 	}
 	bind := n.Bind
+	var via *kind.Method
 	if name := r.URL.Query().Get("param"); name != "" {
+		// The search may run for a caller the place's method is permitted.
+		if p, _ := placeOf(sc.Nodes, n.ID, nil); p != nil {
+			if vt, vm := methodOf(q.sc, p.Bind); vm != nil {
+				via = &kind.Method{Type: vt.Ref, Method: vm.Ref}
+			}
+		}
 		bind = nil
 		for _, pv := range n.Params {
 			if pv.Name == name && pv.Query != nil {
@@ -89,7 +115,7 @@ func (s *Server) placeQuery(w http.ResponseWriter, r *http.Request, q *req) {
 		invalidArgs(w, err)
 		return
 	}
-	out, err := s.x.Query(r.Context(), &kind.QueryRequest{Tenant: q.tenant, After: after,
+	out, err := s.x.Query(r.Context(), &kind.QueryRequest{Tenant: q.tenant, After: after, Via: via,
 		Call: reasonr.QueryCall{Type: ti.Ref, Query: mi.Ref, Args: args, Arena: q.a, Caller: q.caller}})
 	if err != nil {
 		s.fail(w, r, err)

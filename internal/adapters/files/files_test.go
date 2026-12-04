@@ -59,4 +59,19 @@ func TestTestFiles(t *testing.T) {
 	if _, err := s.Stat(context.Background(), port.DefaultTenant, "ffff"); !errors.Is(err, kind.ErrNoFile) {
 		t.Fatalf("an unknown file: %v", err)
 	}
+	// A test's file opens as a stand-in: an image with its name, or text.
+	r, f, err := s.Open(context.Background(), port.DefaultTenant, "test-license.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(r)
+	if f.Media != "image/svg+xml" || f.Name != "license.jpg" || f.Size != int64(len(data)) || !strings.Contains(string(data), ">license.jpg<") {
+		t.Fatalf("an image stand-in: %+v %s", f, data)
+	}
+	if _, f, err = s.Open(context.Background(), port.DefaultTenant, "test-papers.pdf"); err != nil || !strings.HasPrefix(f.Media, "text/plain") {
+		t.Fatalf("a document stand-in: %+v %v", f, err)
+	}
+	if _, _, err := s.Open(context.Background(), port.DefaultTenant, "ffff"); !errors.Is(err, kind.ErrNoFile) {
+		t.Fatalf("an unknown file opens: %v", err)
+	}
 }

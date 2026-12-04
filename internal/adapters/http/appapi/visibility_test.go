@@ -41,6 +41,10 @@ value JobRow
 value Count
   n int
 
+value JobOption
+  jobId Job.Id
+  label string
+
 aggregate Job
   id uuid
   status JobStatus
@@ -66,6 +70,15 @@ aggregate Job
   command(Employee) Report()
     opened()
 
+  @create
+  command(Employee) Note(about Job.Id)
+    opened()
+
+  query(Employee) Find(text string?) list<JobOption>
+    return [Job]
+      .limit(50)
+      .select(JobOption(jobId: id, label: "job"))
+
   event opened()
     status = open
 
@@ -88,12 +101,18 @@ screen Totals
 screen NewReport
   Form(Job.Report)
 
+@title("Note")
+screen NewNote
+  Form(Job.Note)
+    about(EntityPicker(search: Job.Find(text: text), key: jobId, label: label))
+
 @title("Desk")
 app(Employee) Desk
   Menu
     Jobs
     Totals
     NewReport
+    NewNote
 `
 
 // TestVisibility: the app API hides what a configurable actor holds no
@@ -150,7 +169,7 @@ func TestVisibility(t *testing.T) {
 		_ = json.Unmarshal(raw, &out)
 		return out
 	}
-	do("POST", "/api/Role/"+role+"/Define", admin, `{"roleName":"Clerk","rolePermissions":["Job.Board","Job.Close"],"roleScopes":[]}`)
+	do("POST", "/api/Role/"+role+"/Define", admin, `{"roleName":"Clerk","rolePermissions":["Job.Board","Job.Close","Job.Note"],"roleScopes":[]}`)
 	do("POST", "/api/Employee/"+emp+"/AssignRoles", admin, `{"assigned":["`+role+`"]}`)
 	do("POST", "/api/Job/"+open+"/Open", admin, `{}`)
 	do("POST", "/api/Job/"+done+"/Open", admin, `{}`)
@@ -198,6 +217,29 @@ func TestVisibility(t *testing.T) {
 		if want := asMap(row)["status"] == "open"; vis[i] != want {
 			t.Errorf("row %d (%v): Close visible %v, want %v", i, row, vis[i], want)
 		}
+	}
+	// A picker searches for a role that may use its place: Job.Note, not
+	// Job.Find; without the place's permission the search is forbidden.
+	picker := ""
+	var field func([]reasonr.UINode)
+	field = func(ns []reasonr.UINode) {
+		for _, n := range ns {
+			if n.Kind == "field" && n.Field == "about" {
+				picker = strconv.Itoa(n.ID)
+			}
+			field(n.Children)
+		}
+	}
+	field(ui.Screen("NewNote").Nodes)
+	search := "/app/Desk/NewNote/" + picker + "?param=search&args=" + `%7B%22text%22%3A%22%22%7D`
+	if rows, _ := do("GET", search, as, "")["data"].([]any); len(rows) != 2 {
+		t.Fatalf("the picker's search for a role with the place: %v", rows)
+	}
+	do("POST", "/api/Role/"+role+"/Revoke", admin, `{"permission":"Job.Note"}`)
+	req, _ := http.NewRequest("GET", srv.URL+search, nil)
+	req.Header.Set("Authorization", as)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("the picker's search without the place: %v %v", resp, err)
 	}
 	// Without the permission the action is hidden on the screen.
 	do("POST", "/api/Role/"+role+"/Revoke", admin, `{"permission":"Job.Close"}`)

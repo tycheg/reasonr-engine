@@ -284,7 +284,12 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 	call.Caller.Tenant = string(req.Tenant)
 	call.Now = k.clock.Now(req.Tenant).Add(port.Offset(ctx))
 	k.features(req.Tenant, interp.Schema(), &call.Caller, call.Arena)
-	if ok, err := k.permitted(ctx, interp, req.Tenant, call.Caller, call.Arena, call.Now, call.Type, call.Query); err != nil || !ok {
+	ok, err := k.permitted(ctx, interp, req.Tenant, call.Caller, call.Arena, call.Now, call.Type, call.Query)
+	if err == nil && !ok && req.Via != nil {
+		// A picker's search of a place the caller may use.
+		ok, err = k.permitted(ctx, interp, req.Tenant, call.Caller, call.Arena, call.Now, req.Via.Type, req.Via.Method)
+	}
+	if err != nil || !ok {
 		if err != nil {
 			return nil, err
 		}

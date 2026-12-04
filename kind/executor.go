@@ -76,6 +76,17 @@ type QueryRequest struct {
 	// After is the position the asynchronous projections must apply before
 	// reading; 0 — read at once (RFC §31.3).
 	After port.Position
+	// Via, for a primitive's query parameter (an EntityPicker's search), is
+	// the method of the place the primitive belongs to: a configurable actor
+	// permitted that method may run the search without its own permission.
+	// The search's access and scopes still apply.
+	Via *Method
+}
+
+// Method names a method of a type.
+type Method struct {
+	Type   reasonr.TypeRef
+	Method reasonr.MethodRef
 }
 
 // Subscription is a subscription to an actor's notifications.
