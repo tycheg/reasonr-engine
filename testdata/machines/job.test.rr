@@ -81,3 +81,11 @@ test "Drop not in a listed state"
     [j1].Drop().as(admin)
   then
     error(wrongState(machine: "status", current: "searching"))
+
+test "A test's today follows the clock"
+  given
+    clock(+2d)
+  when
+    [j1].Offer(at: now + 1h).as(admin)
+  then
+    Job.Today(day: today).as(admin).matches(status: offered)

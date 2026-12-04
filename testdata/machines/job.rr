@@ -92,3 +92,9 @@ aggregate Job
     if j == none
       return JobView(status: searching, reminders: -1)
     return JobView(status: j.status, reminders: j.reminders)
+
+  ## Whether day is the engine's today: offered if so
+  query(admin) Today(day date) JobView
+    if day != today
+      return JobView(status: searching, reminders: -1)
+    return JobView(status: offered, reminders: 0)
