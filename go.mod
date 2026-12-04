@@ -3,6 +3,6 @@ module github.com/tycheg/reasonr-engine
 go 1.27.4
 
 require (
-	github.com/tycheg/reasonr-compiler v0.4.0
+	github.com/tycheg/reasonr-compiler v0.5.0
 	github.com/tycheg/reasonr-engine/port v0.3.0
 )
