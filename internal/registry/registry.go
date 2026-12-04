@@ -10,6 +10,7 @@ package registry
 import (
 	"context"
 	"fmt"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"io"
 	"log/slog"
 	"net/http"
@@ -27,10 +28,12 @@ import (
 // Deps are the shared dependencies of factories.
 type Deps struct {
 	// Files keeps uploaded files (compiler plan 0028).
-	Files   kind.FileStore
-	Catalog kind.Catalog
-	Logger  *slog.Logger
-	Metrics port.Metrics
+	Files kind.FileStore
+	// FileLinks signs the links to files' content (compiler plan 0028).
+	FileLinks *filelink.Links
+	Catalog   kind.Catalog
+	Logger    *slog.Logger
+	Metrics   port.Metrics
 	// MetricsHandler serves the metrics on the HTTP transport (/metrics);
 	// nil — do not serve.
 	MetricsHandler http.Handler

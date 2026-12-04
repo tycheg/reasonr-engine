@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -31,6 +32,9 @@ import (
 // Options are the app API settings.
 type Options struct {
 	Catalog ports.UICatalog
+	// FileLinks signs the links of the files a screen shows (compiler plan
+	// 0028); nil — files have no links.
+	FileLinks *filelink.Links
 	// Test is the engine's test mode: "sign in as".
 	Test bool
 	// Dir is the runtime build directory (ingress.ui.dir); "" — Bundle, or
@@ -175,6 +179,10 @@ func (s *Server) withApp(h func(w http.ResponseWriter, r *http.Request, q *req))
 			q.caller.Features = fx.Features().Features(q.tenant, q.sc, &q.caller, a)
 		}
 		q.codec = s.codec(q.sc)
+		if l := s.opts.FileLinks; l != nil {
+			tenant := q.tenant
+			q.codec = q.codec.WithFileURL(func(id string) string { return l.URL(tenant, id) })
+		}
 		h(w, r, q)
 	}
 }

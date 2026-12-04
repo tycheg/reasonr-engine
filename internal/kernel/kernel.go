@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"io"
 	"log/slog"
 	"slices"
@@ -89,6 +90,9 @@ type Config struct {
 	// Files keeps uploaded files (compiler plan 0028): the file arguments of
 	// commands are checked against it; nil — not checked.
 	Files kind.FileStore
+	// FileLinks checks the signature a shown file comes back with; nil — a
+	// command takes only the caller's own uploads.
+	FileLinks *filelink.Links
 }
 
 // features fills the caller's feature flags.

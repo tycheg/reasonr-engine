@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
@@ -17,7 +18,7 @@ func TestStores(t *testing.T) {
 	for name, s := range map[string]kind.FileStore{"memory": NewMemory(), "dir": &Dir{Root: t.TempDir()}} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
-			f, err := s.Put(ctx, "t1", "a.txt", "text/plain", strings.NewReader("hello"), 10)
+			f, err := s.Put(ctx, "t1", "a.txt", "text/plain", "Staff:s1", strings.NewReader("hello"), 10)
 			if err != nil || f.Size != 5 || f.Name != "a.txt" {
 				t.Fatalf("Put: %+v %v", f, err)
 			}
@@ -42,8 +43,29 @@ func TestStores(t *testing.T) {
 					t.Errorf("Stat(%s, %s): %v", c.tenant, c.id, err)
 				}
 			}
-			if _, err := s.Put(ctx, "t1", "b.txt", "text/plain", strings.NewReader("too long text"), 5); !errors.Is(err, kind.ErrFileTooLarge) {
+			if _, err := s.Put(ctx, "t1", "b.txt", "text/plain", "Staff:s1", strings.NewReader("too long text"), 5); !errors.Is(err, kind.ErrFileTooLarge) {
 				t.Errorf("a large file: %v", err)
+			}
+			// The owner is kept; a file a command took survives the sweep,
+			// another upload of the time before is gone.
+			if o, err := s.Owner(ctx, "t1", f.ID); err != nil || o != "Staff:s1" {
+				t.Fatalf("Owner: %q %v", o, err)
+			}
+			loose, _ := s.Put(ctx, "t1", "c.txt", "text/plain", "Staff:s1", strings.NewReader("x"), 10)
+			if err := s.Attach(ctx, "t1", []string{f.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := s.Sweep(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {
+				t.Fatalf("a sweep of older uploads: %d %v", n, err)
+			}
+			if n, err := s.Sweep(ctx, time.Now().Add(time.Minute)); err != nil || n != 1 {
+				t.Fatalf("Sweep: %d %v", n, err)
+			}
+			if _, err := s.Stat(ctx, "t1", loose.ID); !errors.Is(err, kind.ErrNoFile) {
+				t.Errorf("a swept upload: %v", err)
+			}
+			if _, err := s.Stat(ctx, "t1", f.ID); err != nil {
+				t.Errorf("an attached file was swept: %v", err)
 			}
 		})
 	}

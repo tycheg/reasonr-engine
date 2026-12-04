@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 
@@ -47,8 +48,11 @@ type Memory struct {
 }
 
 type memFile struct {
-	f    reasonr.File
-	data []byte
+	f        reasonr.File
+	data     []byte
+	owner    string
+	at       time.Time
+	attached bool
 }
 
 // NewMemory returns an empty store.
@@ -56,7 +60,7 @@ func NewMemory() *Memory { return &Memory{files: map[port.Tenant]map[string]memF
 
 var _ kind.FileStore = (*Memory)(nil)
 
-func (m *Memory) Put(_ context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error) {
+func (m *Memory) Put(_ context.Context, tenant port.Tenant, name, media, owner string, r io.Reader, max int64) (reasonr.File, error) {
 	data, err := read(r, max)
 	if err != nil {
 		return reasonr.File{}, err
@@ -67,7 +71,7 @@ func (m *Memory) Put(_ context.Context, tenant port.Tenant, name, media string, 
 	if m.files[tenant] == nil {
 		m.files[tenant] = map[string]memFile{}
 	}
-	m.files[tenant][f.ID] = memFile{f: f, data: data}
+	m.files[tenant][f.ID] = memFile{f: f, data: data, owner: owner, at: time.Now()}
 	return f, nil
 }
 
@@ -91,8 +95,55 @@ func (m *Memory) Stat(_ context.Context, tenant port.Tenant, id string) (reasonr
 	return mf.f, nil
 }
 
-// Dir keeps files in a directory: <dir>/<tenant>/<id> and <id>.json.
+func (m *Memory) Owner(_ context.Context, tenant port.Tenant, id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mf, ok := m.files[tenant][id]
+	if !ok {
+		return "", kind.ErrNoFile
+	}
+	return mf.owner, nil
+}
+
+func (m *Memory) Attach(_ context.Context, tenant port.Tenant, ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range ids {
+		if mf, ok := m.files[tenant][id]; ok && !mf.attached {
+			mf.attached = true
+			m.files[tenant][id] = mf
+		}
+	}
+	return nil
+}
+
+func (m *Memory) Sweep(_ context.Context, before time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, files := range m.files {
+		for id, mf := range files {
+			if !mf.attached && mf.at.Before(before) {
+				delete(files, id)
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+// Dir keeps files in a directory: <dir>/<tenant>/<id> and <id>.json with
+// the file's value, its owner, when it was stored and whether a command
+// took it.
 type Dir struct{ Root string }
+
+// dirMeta is a file's <id>.json.
+type dirMeta struct {
+	reasonr.File
+	Owner    string    `json:"owner,omitempty"`
+	At       time.Time `json:"at,omitzero"`
+	Attached bool      `json:"attached,omitempty"`
+}
 
 var _ kind.FileStore = (*Dir)(nil)
 
@@ -115,7 +166,7 @@ func validID(id string) bool {
 	return err == nil
 }
 
-func (d *Dir) Put(_ context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error) {
+func (d *Dir) Put(_ context.Context, tenant port.Tenant, name, media, owner string, r io.Reader, max int64) (reasonr.File, error) {
 	data, err := read(r, max)
 	if err != nil {
 		return reasonr.File{}, err
@@ -128,27 +179,95 @@ func (d *Dir) Put(_ context.Context, tenant port.Tenant, name, media string, r i
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return reasonr.File{}, err
 	}
-	meta, _ := json.Marshal(f)
+	meta, _ := json.Marshal(dirMeta{File: f, Owner: owner, At: time.Now().UTC()})
 	if err := os.WriteFile(p, data, 0o640); err != nil {
 		return reasonr.File{}, err
 	}
 	return f, os.WriteFile(p+".json", meta, 0o640)
 }
 
-func (d *Dir) Stat(_ context.Context, tenant port.Tenant, id string) (reasonr.File, error) {
+func (d *Dir) meta(tenant port.Tenant, id string) (dirMeta, error) {
 	p, err := d.path(tenant, id)
 	if err != nil {
-		return reasonr.File{}, err
+		return dirMeta{}, err
 	}
-	meta, err := os.ReadFile(p + ".json")
+	data, err := os.ReadFile(p + ".json")
 	if errors.Is(err, os.ErrNotExist) {
-		return reasonr.File{}, kind.ErrNoFile
+		return dirMeta{}, kind.ErrNoFile
 	}
 	if err != nil {
-		return reasonr.File{}, err
+		return dirMeta{}, err
 	}
-	var f reasonr.File
-	return f, json.Unmarshal(meta, &f)
+	var m dirMeta
+	return m, json.Unmarshal(data, &m)
+}
+
+func (d *Dir) Stat(_ context.Context, tenant port.Tenant, id string) (reasonr.File, error) {
+	m, err := d.meta(tenant, id)
+	return m.File, err
+}
+
+func (d *Dir) Owner(_ context.Context, tenant port.Tenant, id string) (string, error) {
+	m, err := d.meta(tenant, id)
+	return m.Owner, err
+}
+
+func (d *Dir) Attach(_ context.Context, tenant port.Tenant, ids []string) error {
+	for _, id := range ids {
+		m, err := d.meta(tenant, id)
+		if errors.Is(err, kind.ErrNoFile) || err == nil && m.Attached {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.Attached = true
+		data, _ := json.Marshal(m)
+		p, _ := d.path(tenant, id)
+		if err := os.WriteFile(p+".json", data, 0o640); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Sweep removes the files of every tenant directory that no command took
+// and that were stored before the time; a file stored before owners were
+// kept (no time) stays.
+func (d *Dir) Sweep(_ context.Context, before time.Time) (int, error) {
+	tenants, err := os.ReadDir(d.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, t := range tenants {
+		if !t.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(d.Root, t.Name()))
+		if err != nil {
+			return n, err
+		}
+		for _, e := range entries {
+			id, ok := strings.CutSuffix(e.Name(), ".json")
+			if !ok || !validID(id) {
+				continue
+			}
+			m, err := d.meta(port.Tenant(t.Name()), id)
+			if err != nil || m.Attached || m.At.IsZero() || !m.At.Before(before) {
+				continue
+			}
+			p, _ := d.path(port.Tenant(t.Name()), id)
+			_ = os.Remove(p)
+			if err := os.Remove(p + ".json"); err == nil {
+				n++
+			}
+		}
+	}
+	return n, nil
 }
 
 func (d *Dir) Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadCloser, reasonr.File, error) {
@@ -191,6 +310,14 @@ func (t Test) Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadC
 		data = []byte("A test's file: " + name + "\n")
 	}
 	return io.NopCloser(bytes.NewReader(data)), reasonr.File{ID: id, Media: media, Size: int64(len(data)), Name: name}, nil
+}
+
+// Owner returns kind.ErrTestFile for a test's file.
+func (t Test) Owner(ctx context.Context, tenant port.Tenant, id string) (string, error) {
+	if strings.HasPrefix(id, "test-") {
+		return "", kind.ErrTestFile
+	}
+	return t.FileStore.Owner(ctx, tenant, id)
 }
 
 // Stat returns kind.ErrTestFile for a test's file.

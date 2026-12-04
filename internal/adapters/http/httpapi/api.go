@@ -213,7 +213,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request, c *call) {
 	if !ok {
 		return
 	}
-	args, err := s.values(sc, in).DecodeArgs(a, mi.Params, body)
+	args, err := s.values(sc, in, "").DecodeArgs(a, mi.Params, body)
 	if err != nil {
 		invalidFrom(w, err, "")
 		return
@@ -478,7 +478,7 @@ func (s *Server) query(w http.ResponseWriter, r *http.Request, c *call) {
 		s.rejected(w, r, c, sc, out.Arena, out.Errors)
 		return
 	}
-	b, err := s.values(sc, resp).Append(nil, out.Arena, *mi.Result, out.Result)
+	b, err := s.values(sc, resp, tenant).Append(nil, out.Arena, *mi.Result, out.Result)
 	if err != nil {
 		s.fail(w, r, c, err)
 		return

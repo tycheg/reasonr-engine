@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"log/slog"
 	"net"
 	"net/http"
@@ -53,6 +54,9 @@ type Engine struct {
 	Listeners []ports.Listener
 	Edge      ports.EdgeDeps
 	Log       *slog.Logger
+	// Files keeps uploaded files; the api role sweeps the uploads no
+	// command took (compiler plan 0028).
+	Files kind.FileStore
 	// MetricsAddr is a separate /metrics address; "" — on the HTTP transport.
 	MetricsAddr string
 	Prometheus  *telemetry.Prometheus
@@ -194,6 +198,12 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		return nil, err
 	} else if signer != nil {
 		deps.Signer = signer
+		// The links to files are signed with a key of the signing key: the
+		// processes of a deployment share it.
+		deps.FileLinks = filelink.New(signer.Key.D.Bytes())
+	}
+	if deps.FileLinks == nil {
+		deps.FileLinks = filelink.Random() // without integrations.auth: links of this process only
 	}
 	if e.MetricsAddr == "" {
 		deps.MetricsHandler = e.Prometheus.Handler()
@@ -239,6 +249,7 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 	if opts.Test {
 		deps.Files = files.Test{FileStore: deps.Files} // the tests' files pass without content
 	}
+	e.Files = deps.Files
 	async, byStore, err := placeProjections(cfg, programs, stores)
 	if err != nil {
 		return nil, err
@@ -335,7 +346,7 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		Programs: programs, Store: main, Async: async, Timers: e.Timers, Hub: hub, Clock: opts.Clock,
 		Retries: cfg.Limits.Retries, ConsistencyWait: cfg.Limits.ConsistencyWait, IdempotencyTTL: cfg.Limits.IdempotencyTTL,
 		Logger: log, Metrics: metrics, OnRequests: onRequests, Features: e.Features, Contexts: cfg.Contexts,
-		Files: deps.Files, Changes: changes,
+		Files: deps.Files, FileLinks: deps.FileLinks, Changes: changes,
 	}
 	if e.Requests != nil {
 		kc.External = newExternals(e.Requests.Default, e.Requests.Systems)
@@ -577,6 +588,9 @@ func (e *Engine) Run(ctx context.Context, roles []string) error {
 		if e.MetricsAddr != "" && e.Prometheus != nil {
 			start("metrics", e.serveMetrics)
 		}
+		if e.Files != nil {
+			start("files", e.sweepFiles)
+		}
 	}
 	if e.kind != nil {
 		for _, kr := range e.kind.Roles() {
@@ -628,6 +642,30 @@ func (e *Engine) Roles() []string {
 	}
 	return out
 }
+
+// sweepFiles deletes, every hour, the uploads no command took within a
+// day of the upload (compiler plan 0028).
+func (e *Engine) sweepFiles(ctx context.Context) error {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			n, err := e.Files.Sweep(ctx, time.Now().Add(-FileKeep))
+			switch {
+			case err != nil:
+				e.Log.Warn("files: sweeping the uploads no command took", "err", err)
+			case n > 0:
+				e.Log.Info("files: swept the uploads no command took", "files", n)
+			}
+		}
+	}
+}
+
+// FileKeep is how long an upload no command took is kept.
+const FileKeep = 24 * time.Hour
 
 func (e *Engine) serveMetrics(ctx context.Context) error {
 	srv := &http.Server{Addr: e.MetricsAddr, Handler: e.Prometheus.Handler(), ReadHeaderTimeout: 10 * time.Second,

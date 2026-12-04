@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
+	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/port"
@@ -138,12 +140,33 @@ type ChangeSink interface {
 // command takes a file by its value, a query returns it, and the API serves
 // the content by the file's identifier.
 type FileStore interface {
-	// Put stores a file of at most max bytes and returns its value.
-	Put(ctx context.Context, tenant port.Tenant, name, media string, r io.Reader, max int64) (reasonr.File, error)
+	// Put stores a file of at most max bytes uploaded by owner (FileOwner)
+	// and returns its value.
+	Put(ctx context.Context, tenant port.Tenant, name, media, owner string, r io.Reader, max int64) (reasonr.File, error)
 	// Open returns a file's content; the caller closes it.
 	Open(ctx context.Context, tenant port.Tenant, id string) (io.ReadCloser, reasonr.File, error)
 	// Stat returns a file's value; ErrNoFile when there is none.
 	Stat(ctx context.Context, tenant port.Tenant, id string) (reasonr.File, error)
+	// Owner returns who uploaded a file; ErrNoFile when there is none.
+	Owner(ctx context.Context, tenant port.Tenant, id string) (string, error)
+	// Attach marks files a command took: Sweep keeps them.
+	Attach(ctx context.Context, tenant port.Tenant, ids []string) error
+	// Sweep deletes the uploads no command took that were stored before
+	// the time, and returns how many.
+	Sweep(ctx context.Context, before time.Time) (int, error)
+}
+
+// FileOwner is who uploads a file: the caller's subject and roles, as the
+// file check of a command compares them.
+func FileOwner(a *reasonr.Arena, c reasonr.Caller) string {
+	var b strings.Builder
+	if c.Subject.Kind != reasonr.KindNone {
+		b.WriteString(a.Format(c.Subject))
+	}
+	for _, r := range c.Roles {
+		b.WriteString(" role=" + r)
+	}
+	return b.String()
 }
 
 // ErrNoFile: the tenant has no such file.

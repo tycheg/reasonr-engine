@@ -125,7 +125,7 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers, Files: d.Files,
+	opts := httpapi.Options{Addr: addr, Metrics: d.MetricsHandler, AllPublic: d.Test, Issuers: d.Issuers, Files: d.Files, FileLinks: d.FileLinks,
 		Live: httpapi.Live{Changes: d.Changes}}
 	// Live queries (compiler plan 0027): live: { debounce: 100ms, poll: 5s, max: 1000 }.
 	if l := n.Get("live"); l != nil {
@@ -214,7 +214,7 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 // uiOptions reads ingress[].ui: the runtime build directory and OIDC
 // sign-in (RFC §22).
 func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
-	opts := appapi.Options{Catalog: d.UI, Test: d.Test}
+	opts := appapi.Options{Catalog: d.UI, Test: d.Test, FileLinks: d.FileLinks}
 	if n == nil {
 		return opts, nil
 	}

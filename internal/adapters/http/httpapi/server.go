@@ -20,6 +20,7 @@ import (
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/adapters/telemetry"
 	"github.com/tycheg/reasonr-engine/internal/codecs"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"github.com/tycheg/reasonr-engine/internal/ports"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
@@ -47,6 +48,9 @@ type Options struct {
 	// Files keeps uploaded files (compiler plan 0028): POST /api/files and
 	// GET /api/files/{id}; nil — no file routes.
 	Files kind.FileStore
+	// FileLinks signs the links a query gives its files; a download needs
+	// one. nil — files have no links and no download is allowed.
+	FileLinks *filelink.Links
 	// MaxFile is the largest upload; 0 — 20 MB.
 	MaxFile int64
 	// Issuers are the authorization servers for the MCP protected resource
@@ -185,6 +189,16 @@ func (s *Server) codec(sc *reasonr.Schema) *codecs.Values {
 		s.codecs[sc] = c
 	}
 	return c
+}
+
+// codecIn is the schema's canonical JSON for a response to the tenant: a
+// file carries the signed link to its content.
+func (s *Server) codecIn(sc *reasonr.Schema, tenant port.Tenant) *codecs.Values {
+	c := s.codec(sc)
+	if s.opts.FileLinks == nil {
+		return c
+	}
+	return c.WithFileURL(func(id string) string { return s.opts.FileLinks.URL(tenant, id) })
 }
 
 // call is the request state for the log and metrics: the handler fills it.

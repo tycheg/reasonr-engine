@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"strings"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 
@@ -11,10 +12,13 @@ import (
 )
 
 // files checks the file arguments of a command (compiler plan 0028), alone
-// or in a list: each is a file of the tenant's store, and its value becomes
-// the stored one, so a client cannot claim another name, type or size. A
-// test's files have no content and pass as they are: from the test runner,
-// and through the API of a test mode engine, whose store knows them.
+// or in a list: each is a file of the tenant's store that the caller
+// uploaded, or one a query showed them, which comes back with its link's
+// signature (id~signature). Its value becomes the stored one, so a client
+// cannot claim another name, type or size, nor take a file it only knows the
+// id of. The store marks the files taken, so its sweep keeps them. A test's
+// files have no content and pass as they are: from the test runner, and
+// through the API of a test mode engine, whose store knows them.
 func (k *Kernel) files(ctx context.Context, interp reasonr.Interpreter, tenant port.Tenant, call *reasonr.CommandCall) (*kind.CommandResult, error) {
 	if k.cfg.Files == nil || call.Caller.Kind == reasonr.CallerTest || call.Event {
 		return nil, nil
@@ -34,19 +38,41 @@ func (k *Kernel) files(ctx context.Context, interp reasonr.Interpreter, tenant p
 		return &kind.CommandResult{Arena: ra, ID: reasonr.None, Errors: []reasonr.BusinessError{
 			{Name: "invalidArgument", Args: ra.Record(0, ra.String(name), ra.String("file"))}}}
 	}
-	// stored is the store's value of a file argument; false — no such file.
+	owner := kind.FileOwner(a, call.Caller)
+	var taken []string
+	// stored is the store's value of a file argument; false — no such file,
+	// or not one the caller may pass.
 	stored := func(v reasonr.Value) (reasonr.Value, bool, error) {
 		f, ok := reasonr.ParseFile(a.Text(v))
-		st, err := k.cfg.Files.Stat(ctx, tenant, f.ID)
-		if ok && errors.Is(err, kind.ErrTestFile) {
-			return v, true, nil // a test's file of a test mode engine
+		if !ok {
+			return reasonr.None, false, nil
 		}
-		if !ok || errors.Is(err, kind.ErrNoFile) {
+		id, sig, signed := strings.Cut(f.ID, reasonr.FileSigned)
+		st, err := k.cfg.Files.Stat(ctx, tenant, id)
+		if errors.Is(err, kind.ErrTestFile) {
+			// a test's file of a test mode engine
+			return a.String(reasonr.FileValue(id, f.Media, f.Size, f.Name)), true, nil
+		}
+		if errors.Is(err, kind.ErrNoFile) {
 			return reasonr.None, false, nil
 		}
 		if err != nil {
 			return reasonr.None, false, err
 		}
+		if signed {
+			if k.cfg.FileLinks == nil || !k.cfg.FileLinks.Valid(tenant, id, sig) {
+				return reasonr.None, false, nil
+			}
+		} else {
+			o, err := k.cfg.Files.Owner(ctx, tenant, id)
+			if err != nil && !errors.Is(err, kind.ErrNoFile) {
+				return reasonr.None, false, err
+			}
+			if o != owner {
+				return reasonr.None, false, nil
+			}
+		}
+		taken = append(taken, id)
 		return a.String(reasonr.FileValue(st.ID, st.Media, st.Size, st.Name)), true, nil
 	}
 	for i := range mi.Params {
@@ -83,6 +109,11 @@ func (k *Kernel) files(ctx context.Context, interp reasonr.Interpreter, tenant p
 			}
 			out[i] = a.List(files...)
 			changed = true
+		}
+	}
+	if len(taken) > 0 {
+		if err := k.cfg.Files.Attach(ctx, tenant, taken); err != nil {
+			return nil, err
 		}
 	}
 	if changed {

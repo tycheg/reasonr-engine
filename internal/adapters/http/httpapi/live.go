@@ -218,7 +218,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request, tenant port.Tenant
 		subject = ca.Text(caller.Subject)
 	}
 	caller.Subject = own.Copy(ca, caller.Subject)
-	codec := s.codec(sc)
+	codec := s.codecIn(sc, tenant)
 	run := func(ctx context.Context, after port.Position) ([]byte, error) {
 		a := reasonr.GetArena()
 		defer reasonr.PutArena(a)

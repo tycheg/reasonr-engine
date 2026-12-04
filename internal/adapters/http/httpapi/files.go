@@ -9,6 +9,7 @@ import (
 	reasonr "github.com/tycheg/reasonr-compiler"
 
 	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/port"
 )
 
 // upload is POST /api/files?name=…: the body is the content, Content-Type
@@ -35,7 +36,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, c *call) {
 		http.Error(w, "the name parameter and Content-Type are required", http.StatusBadRequest)
 		return
 	}
-	f, err := s.opts.Files.Put(r.Context(), tenant, name, media, http.MaxBytesReader(w, r.Body, max+1), max)
+	f, err := s.opts.Files.Put(r.Context(), tenant, name, media, kind.FileOwner(a, caller), http.MaxBytesReader(w, r.Body, max+1), max)
 	if errors.Is(err, kind.ErrFileTooLarge) {
 		http.Error(w, "the file is larger than "+strconv.FormatInt(max, 10)+" bytes", http.StatusRequestEntityTooLarge)
 		return
@@ -54,16 +55,17 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, c *call) {
 	_, _ = w.Write(b)
 }
 
-// download is GET /api/files/{id}: the content to an authenticated caller
-// of the tenant.
+// download is GET /api/files/{id}?tenant=…&t=…: the content by the link a
+// query gave (filelink), whoever follows it while it lives; the id alone
+// gives nothing, credentials or not.
 func (s *Server) download(w http.ResponseWriter, r *http.Request, c *call) {
-	a := reasonr.GetArena()
-	defer reasonr.PutArena(a)
-	tenant, _, _, ok := s.authenticate(w, r, c, a, false)
-	if !ok {
+	id, q := r.PathValue("id"), r.URL.Query()
+	tenant := port.Tenant(q.Get("tenant"))
+	if s.opts.FileLinks == nil || q.Get("t") == "" || !s.opts.FileLinks.Valid(tenant, id, q.Get("t")) {
+		http.Error(w, "a file is read by the link a query gave, and this one is missing, wrong or expired", http.StatusForbidden)
 		return
 	}
-	body, f, err := s.opts.Files.Open(r.Context(), tenant, r.PathValue("id"))
+	body, f, err := s.opts.Files.Open(r.Context(), tenant, id)
 	if errors.Is(err, kind.ErrNoFile) {
 		http.NotFound(w, r)
 		return

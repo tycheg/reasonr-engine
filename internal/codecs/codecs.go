@@ -36,6 +36,19 @@ func New(c port.Codec, s *reasonr.Schema, o Options) *Values {
 	return v
 }
 
+// WithFileURL returns the values that give a file the link to its content
+// (compiler plan 0028): f signs it for the request's tenant.
+func (v *Values) WithFileURL(f func(id string) string) *Values {
+	c := *v
+	c.opts.FileURL = f
+	if v.json != nil {
+		j := *v.json
+		j.FileURL = f
+		c.json = &j
+	}
+	return &c
+}
+
 // JSONOf returns the canonical JSON values of schema s.
 func JSONOf(s *reasonr.Schema, o Options) *Values { return New(JSON, s, o) }
 

@@ -60,12 +60,19 @@ func (s *Server) codecOf(ct string) port.Codec {
 	return nil
 }
 
-// values returns the values of schema sc in codec c.
-func (s *Server) values(sc *reasonr.Schema, c port.Codec) *codecs.Values {
+// values returns the values of schema sc in codec c; for a response to a
+// tenant, a file carries the signed link to its content ("" — a request).
+func (s *Server) values(sc *reasonr.Schema, c port.Codec, tenant port.Tenant) *codecs.Values {
+	var v *codecs.Values
 	if c == nil || c.Name() == codecs.JSON.Name() {
-		return s.codec(sc)
+		v = s.codec(sc)
+	} else {
+		v = codecs.New(c, sc, codecs.Options{})
 	}
-	return codecs.New(c, sc, codecs.Options{})
+	if tenant == "" || s.opts.FileLinks == nil {
+		return v
+	}
+	return v.WithFileURL(func(id string) string { return s.opts.FileLinks.URL(tenant, id) })
 }
 
 // envelope writes a command answer or a rejection in a codec other than
