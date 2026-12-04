@@ -213,7 +213,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request, c *call) {
 	if !ok {
 		return
 	}
-	args, err := s.values(sc, in, "").DecodeArgs(a, mi.Params, body)
+	args, err := s.values(sc, in, tenant).DecodeArgs(a, mi.Params, body)
 	if err != nil {
 		invalidFrom(w, err, "")
 		return
