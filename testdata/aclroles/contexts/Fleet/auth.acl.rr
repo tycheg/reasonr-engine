@@ -1,2 +1,3 @@
 acl Auth
   actor Staff = Auth.User
+  actor Driver = Auth.User

@@ -1,0 +1,9 @@
+test "A fake's query reads what the test set up"
+  given
+    Surge.Setup(surgeMultiplier: 1.5)
+  then
+    Fare.Of(amount: 10, zone: "downtown").as(clerk).matches(times: 15)
+
+test "A fake's query reads zero fields before its setup"
+  then
+    Fare.Of(amount: 10, zone: "downtown").as(clerk).matches(times: 10)

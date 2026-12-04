@@ -1,0 +1,11 @@
+fake Surge
+  multiplier decimal
+
+  command Setup(surgeMultiplier decimal)
+    configured(surgeMultiplier: surgeMultiplier)
+
+  event configured(surgeMultiplier decimal)
+    multiplier = surgeMultiplier
+
+  query current(zone string) Multiplier
+    return Multiplier(times: max(multiplier, 1))

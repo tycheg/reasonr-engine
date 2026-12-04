@@ -1,0 +1,33 @@
+## A driver: a user who drives, by the same id
+actor Driver
+  id uuid
+  name string
+
+  command(self) Join(driverName string)
+    joined(driverName: driverName)
+
+  event joined(driverName string)
+    name = driverName
+
+  query nameOf(driverId Driver.Id) DriverName
+    return DriverName(name: [driverId]?.name ?? "")
+
+value DriverName
+  name string
+
+## A shift a driver starts: prepare reads the driver's record by me
+aggregate Shift
+  id uuid
+  driverName string
+
+  @create
+  command(Driver) Start()
+    prepare
+      let d DriverName = Driver.nameOf(driverId: me)
+    started(by: d.name)
+
+  event started(by string)
+    driverName = by
+
+  query(Driver) Who(shiftId Shift.Id) DriverName
+    return DriverName(name: [shiftId]?.driverName ?? "")

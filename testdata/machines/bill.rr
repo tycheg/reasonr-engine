@@ -1,0 +1,50 @@
+# A machine's start states: a bill is created paid in cash, on account or
+# held on a card, and only a held one moves; a field may share a state's
+# name.
+
+enum PayState
+  cash
+  account
+  held
+  paid
+  released
+
+value BillView
+  pay PayState
+  paid bool
+
+aggregate Bill
+  id uuid
+  pay PayState
+  paid bool
+  checked bool
+
+  machine(pay, [
+    held: [paid, released],
+  ], start: [cash, account, held])
+
+  ## Open a bill paid one way; a private command runs first
+  command(admin) Open(how PayState)
+    check()
+    opened(how: how)
+
+  command check()
+    checkedOnce()
+
+  @when(held)
+  command(admin) Settle()
+    settled()
+
+  event opened(how PayState)
+    pay = how
+
+  event checkedOnce()
+    checked = true
+
+  event settled()
+    pay = PayState.paid
+    paid = true
+
+  query(admin) View(billId Bill.Id) BillView
+    let b = [billId]
+    return BillView(pay: b?.pay ?? PayState.cash, paid: b?.paid ?? false)

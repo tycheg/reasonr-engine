@@ -1,0 +1,10 @@
+let shift1 = new Shift.Id
+
+test "me in prepare is the command's actor"
+  let u1 = new Auth.User.Id
+  given
+    [Driver.Id(u1)].Join(driverName: "Ann").as(u1)
+  when
+    [shift1].Start().as(u1)
+  then
+    Shift.Who(shiftId: shift1).as(u1).matches(name: "Ann")

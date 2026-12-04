@@ -39,7 +39,7 @@ func (k *Kernel) prepare(ctx context.Context, interp reasonr.Interpreter, tenant
 		a.Push(v)
 	}
 	args := a.End(reasonr.KindRecord, 0, m).Record()
-	caller := call.Caller
+	caller := actingAs(s, mi, call.Entity, call.Caller)
 	caller.Kind = reasonr.CallerMigration // the query is private: no access check; me is the caller
 	out, err := interp.Query(ctx, reasonr.QueryCall{Type: call.Entity, Query: q.Ref, Args: args, Arena: a, Caller: caller, Now: call.Now},
 		&env{k: k, tenant: tenant, schema: s})
@@ -65,4 +65,31 @@ func (k *Kernel) prepare(ctx context.Context, interp reasonr.Interpreter, tenant
 	a.Push(prepared)
 	call.Args = a.End(reasonr.KindRecord, 0, m).Record()
 	return nil, nil
+}
+
+// actingAs is the caller as the command's actor: a caller of another
+// bounded context that acts as an actor of the access list through an ACL
+// (actor Rider = Auth.User) is that actor with the same id, so me in
+// prepare is what it is in the command's body.
+func actingAs(s *reasonr.Schema, mi *reasonr.MethodInfo, entity reasonr.TypeRef, caller reasonr.Caller) reasonr.Caller {
+	if caller.Actor == 0 {
+		return caller
+	}
+	for _, acc := range mi.Access {
+		t := acc.Actor
+		if acc.Kind == reasonr.AccessSelf {
+			t = entity
+		} else if acc.Kind != reasonr.AccessActor {
+			continue
+		}
+		if t == caller.Actor {
+			return caller
+		}
+		if ti := s.Type(t); ti != nil && ti.ActsAs(caller.Actor) {
+			caller.Subject.Type = t
+			caller.Actor = t
+			return caller
+		}
+	}
+	return caller
 }

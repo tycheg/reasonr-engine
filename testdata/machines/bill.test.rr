@@ -1,0 +1,27 @@
+let bill1 = new Bill.Id
+
+test "A record is created in a start state"
+  when
+    [bill1].Open(how: PayState.account).as(admin)
+  then
+    Bill.View(billId: bill1).as(admin).matches(pay: account, paid: false)
+
+test "A record is not created in a state the machine does not start in"
+  when
+    [bill1].Open(how: PayState.paid).as(admin)
+  then
+    error(wrongTransition(machine: "pay", from: "", next: "paid"))
+
+test "A private command before the creating event does not create the record in the first state"
+  when
+    [bill1].Open(how: PayState.held).as(admin)
+  then
+    Bill.View(billId: bill1).as(admin).matches(pay: held)
+
+test "A field named like a state does not hide it"
+  given
+    [bill1].Open(how: PayState.held).as(admin)
+  when
+    [bill1].Settle().as(admin)
+  then
+    Bill.View(billId: bill1).as(admin).matches(pay: paid, paid: true)

@@ -1,0 +1,15 @@
+# A fake's query reads the fields its setup commands set: the surge a test
+# chose.
+role surge
+
+value Multiplier
+  times decimal
+
+external(surge) Surge
+  query current(zone string) Multiplier
+
+aggregate Fare
+  id uuid
+
+  query(clerk) Of(amount decimal, zone string) Multiplier
+    return Multiplier(times: amount * Surge.current(zone: zone).times)

@@ -177,7 +177,15 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 		return
 	}
 	id := reasonr.None // a create command: the engine issues the identifier
-	if !mi.Create || s.opts.Test && len(body.Target) > 0 && string(body.Target) != "null" {
+	if t := n.Bind.Target; t != nil && t.From == reasonr.UIFromExpr && t.Expr != nil && !mi.Create {
+		// A target the layout computes, such as a constant identifier
+		// ([Policy.Id("policy")].SetCap): the server's, not the client's.
+		l := &loader{s: s, q: q, ctx: r.Context(), data: map[int]typed{}, out: map[string]*State{}}
+		if v, ok := l.expr(t.Expr, nil); ok && l.err == nil && v.Kind == reasonr.KindID && v.Type == ti.Ref {
+			id = v
+		}
+	}
+	if id.Kind == reasonr.KindNone && (!mi.Create || s.opts.Test && len(body.Target) > 0 && string(body.Target) != "null") {
 		// In test mode a create command may name its identifier, as the model
 		// API's POST /api/{Type}/{id}/{Command} does: the test chose it.
 		if id, err = q.codec.Decode(q.a, reasonr.Type{Kind: reasonr.KindID, Ref: ti.Ref}, body.Target); err != nil {
