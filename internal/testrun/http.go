@@ -49,6 +49,8 @@ type HTTPDriver struct {
 	// header of each request.
 	demo   bool
 	offset time.Duration
+	// moved is how far the test moved the tenant's clock (not a demo's).
+	moved time.Duration
 	// observe is the path of a virtual user of a performance test (RFC
 	// §27.6): each /api call is measured, nothing is captured.
 	observe func(method string, d time.Duration, status int, err error)
@@ -526,6 +528,10 @@ func (d *HTTPDriver) Query(ctx context.Context, call reasonr.QueryCall) (*reason
 	return st, nil
 }
 
+// Now is the scenario clock as the server keeps it: the time and the moves
+// of the tenant's clock (reasonr.ClockDriver).
+func (d *HTTPDriver) Now() time.Time { return time.Now().UTC().Add(d.offset + d.moved) }
+
 // Advance moves the tenant clock; timers fire on the server (reasonr.Driver).
 func (d *HTTPDriver) Advance(ctx context.Context, dur time.Duration) (*reasonr.Step, error) {
 	if d.demo && dur < 0 { // back: only the scenario clock
@@ -541,6 +547,9 @@ func (d *HTTPDriver) Advance(ctx context.Context, dur time.Duration) (*reasonr.S
 	body, _ := json.Marshal(map[string]string{"advance": dur.String()})
 	if err := d.call(ctx, "POST", "/_test/"+d.tenant+"/clock", "", body, http.StatusOK, &res); err != nil {
 		return nil, err
+	}
+	if !d.demo {
+		d.moved += dur
 	}
 	st := d.step()
 	for _, raw := range res.Errors {

@@ -102,6 +102,9 @@ func (d *memoryDriver) Advance(ctx context.Context, dur time.Duration) (*reasonr
 	return st, nil
 }
 
+// Now is the scenario clock (reasonr.ClockDriver).
+func (d *memoryDriver) Now() time.Time { return d.e.Now() }
+
 // EnableFeature switches on a test feature flag (reasonr.FeatureDriver).
 func (d *memoryDriver) EnableFeature(ctx context.Context, name string) error {
 	return d.e.EnableFeature(ctx, name)

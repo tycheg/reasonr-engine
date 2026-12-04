@@ -41,6 +41,7 @@ type TestRuns struct {
 type TestAPI interface {
 	reasonr.Driver
 	reasonr.FeatureDriver
+	reasonr.ClockDriver
 	// NewStep is an empty step result in the client's arena.
 	NewStep() *reasonr.Step
 	// Close drops the run's ephemeral tenant.

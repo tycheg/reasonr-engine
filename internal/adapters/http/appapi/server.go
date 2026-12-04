@@ -74,10 +74,10 @@ type OIDC struct {
 // Server is the app API over an executor.
 type Server struct {
 	receipts port.Counter // UI receipts (F16); nil without metrics
-	x    kind.Executor
-	auth ports.Authenticator
-	log  *slog.Logger
-	opts Options
+	x        kind.Executor
+	auth     ports.Authenticator
+	log      *slog.Logger
+	opts     Options
 
 	mu     sync.Mutex
 	codecs map[*reasonr.Schema]*codecs.Values
