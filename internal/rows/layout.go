@@ -342,7 +342,9 @@ func (m *model) idValue(t *table, a *reasonr.Arena, raw port.Scalar) (reasonr.Va
 	case string:
 		return a.ID(ref, a.String(x)), nil
 	case []byte:
-		return m.rec.Decode(a, reasonr.Type{Kind: reasonr.KindID, Ref: ref}, x)
+		// A composite identifier is stored as scalar stores an opaque value:
+		// optional, so it reads back the same way.
+		return m.rec.Decode(a, reasonr.Type{Kind: reasonr.KindID, Ref: ref, Optional: true}, x)
 	}
 	return reasonr.None, fmt.Errorf("rows: id of %s of kind %T", t.ti.Name, raw)
 }

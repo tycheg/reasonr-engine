@@ -18,7 +18,7 @@ func RunUnitStore(t *testing.T, f Factory) {
 		name string
 		run  func(*testing.T, Factory)
 	}{
-		{"Load", testLoad}, {"Sequence", testSequence}, {"Conflict", testConflict},
+		{"Load", testLoad}, {"CompositeID", testCompositeID}, {"Sequence", testSequence}, {"Conflict", testConflict},
 		{"ConflictLimit", testConflictLimit}, {"Unique", testUnique}, {"Forget", testForget},
 		{"Migrate", testMigrate}, {"Find", testFind}, {"Text", testText}, {"Idempotency", testIdempotency},
 		{"Tenants", testTenants}, {"Capabilities", testCapabilities},
@@ -28,6 +28,23 @@ func RunUnitStore(t *testing.T, f Factory) {
 		{"Features", testFeatures},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.run(t, f) })
+	}
+}
+
+// testCompositeID: an entity keyed by a value object is written, loaded and
+// written again — its stored identifier reads back as the key it was.
+func testCompositeID(t *testing.T, sf Factory) {
+	f := newFixture(t, sf, options{})
+	key := f.a.Record(f.typ("TallyKey"), reasonr.DateDays(739589), f.kind("big"))
+	id := f.a.ID(f.typ("Tally"), key.Value())
+	for i := 1; i <= 2; i++ {
+		if errs := f.exec(admin, id, "Add", reasonr.Int(5)); errs != nil {
+			t.Fatalf("Add %d: %v", i, errs)
+		}
+	}
+	st, v, ok := f.load(id, "Tally")
+	if !ok || v != 2 || f.field(st, "Tally", "count").Int() != 10 {
+		t.Fatalf("after two Adds: ok=%v v=%d %s", ok, v, f.a.Format(st))
 	}
 }
 

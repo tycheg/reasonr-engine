@@ -58,7 +58,7 @@ func TestJWT(t *testing.T) {
 	ok, _ := Sign(claims(map[string]any{"tid": "acme", "aud": []any{"x", "api"}}), secret)
 	tenant, c, err := j.Authenticate(context.Background(), ParseAuthorization("Bearer "+ok), a)
 	if err != nil || tenant != "acme" || c.Kind != reasonr.CallerUser || len(c.Roles) != 1 || c.Roles[0] != "admin" ||
-		a.Format(c.Subject) != "T4.Id(00000000-0000-4000-8000-000000000001)" {
+		a.Format(c.Subject) != fmt.Sprintf("T%d.Id(%s)", conformance.Machine(t).Schema().Lookup("Keeper").Ref, keeper) {
 		t.Fatalf("tenant %q, caller %+v %s, %v", tenant, c, a.Format(c.Subject), err)
 	}
 	noActor, _ := Sign(claims(map[string]any{"aud": "api", "actor_type": nil, "roles": "a b"}), secret)

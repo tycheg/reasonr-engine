@@ -170,3 +170,20 @@ aggregate Memo
   event written(memoText string, memoRank int)
     label = memoText
     rank = memoRank
+
+## The key of a tally: a day and a kind
+value TallyKey
+  day date
+  kind Kind
+
+## An entity keyed by a value object: its identifier is stored and read
+## back as a composite key
+aggregate Tally
+  id TallyKey
+  count int
+
+  command(admin) Add(n int)
+    added(n: n)
+
+  event added(n int)
+    count = count + n
