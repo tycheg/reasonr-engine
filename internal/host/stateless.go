@@ -200,7 +200,11 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		deps.Signer = signer
 		// The links to files are signed with a key of the signing key: the
 		// processes of a deployment share it.
-		deps.FileLinks = filelink.New(signer.Key.D.Bytes())
+		secret, err := signer.Key.Bytes()
+		if err != nil {
+			return nil, err
+		}
+		deps.FileLinks = filelink.New(secret)
 	}
 	if deps.FileLinks == nil {
 		deps.FileLinks = filelink.Random() // without integrations.auth: links of this process only
