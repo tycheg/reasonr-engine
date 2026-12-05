@@ -20,7 +20,9 @@ type Listener interface {
 
 // EdgeDeps are the shared dependencies of transports.
 type EdgeDeps struct {
-	Auth    Authenticator
+	Auth Authenticator
+	// ActAs lets a caller act as another actor (X-Reasonr-Act-As); nil — no one may.
+	ActAs   Impersonator
 	Logger  *slog.Logger
 	Metrics port.Metrics
 	Tracer  Tracer
@@ -35,6 +37,18 @@ type Credentials struct {
 	// only an external system token for every tenant accepts it
 	// (RFC §18); other authenticators ignore it.
 	Tenant port.Tenant
+}
+
+// ActAsHeader names the actor the caller acts as: "Type:id"; in the app
+// API also a bare id, an actor of the app's first actor type.
+const ActAsHeader = "X-Reasonr-Act-As"
+
+// Impersonator lets an authenticated caller act as an actor of the model:
+// an administrator works in an app as one of its users to see what they
+// see. The actor gets no roles. A caller who may not — ErrForbidden; an
+// actor that is not one of the model — ErrUnauthenticated.
+type Impersonator interface {
+	ActAs(ctx context.Context, tenant port.Tenant, by reasonr.Caller, actor string, a *reasonr.Arena) (reasonr.Caller, error)
 }
 
 // Authenticator determines the data tenant and the caller; Subject is in

@@ -380,7 +380,8 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 			demo.Kernel = k
 		}
 	}
-	e.Edge = ports.EdgeDeps{Auth: chain, Logger: log, Metrics: metrics, Tracer: ports.Nop{}}
+	actAs := &auth.Impersonation{Catalog: programs, Roles: cfg.Impersonation, Any: opts.Test}
+	e.Edge = ports.EdgeDeps{Auth: chain, ActAs: actAs, Logger: log, Metrics: metrics, Tracer: ports.Nop{}}
 	return e, nil
 }
 

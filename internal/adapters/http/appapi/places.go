@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
+	"github.com/tycheg/reasonr-engine/internal/adapters/auth"
 	"github.com/tycheg/reasonr-engine/internal/adapters/http/httpapi"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
@@ -209,6 +210,10 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 		return
 	}
 	defer res.Release()
+	if q.acting != "" {
+		s.log.Info("a command acting as another actor", "tenant", string(q.tenant), "app", q.app.Name, "command", ti.Name+"."+mi.Name,
+			"actor", auth.CallerText(q.a, q.caller), "by", q.acting, "position", uint64(res.Position), "rejected", len(res.Errors) > 0)
+	}
 	if len(res.Errors) > 0 {
 		s.rejected(w, r, q, res.Arena, res.Errors, http.StatusOK)
 		return

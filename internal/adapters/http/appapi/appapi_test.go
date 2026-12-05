@@ -70,7 +70,9 @@ func newEnvWith(t *testing.T, opts appapi.Options) *env {
 		o.Catalog = cat
 		return appapi.New(x, deps, o).Handler()
 	}
-	s := httpapi.New(x, ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}}},
+	deps := ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}},
+		ActAs: &auth.Impersonation{Catalog: programs, Roles: []string{"admin"}}}
+	s := httpapi.New(x, deps,
 		httpapi.Options{AllPublic: true, Handlers: map[string]func(kind.Executor, ports.EdgeDeps) http.Handler{"/app/": app, "/ui/": app}})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
@@ -85,9 +87,18 @@ type response struct {
 
 func (e *env) do(method, path, who, body string) response {
 	e.t.Helper()
+	return e.doAs(method, path, who, "", body)
+}
+
+// doAs is a request of who acting as actAs (X-Reasonr-Act-As); "" — themselves.
+func (e *env) doAs(method, path, who, actAs, body string) response {
+	e.t.Helper()
 	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
 	if who != "" {
 		req.Header.Set("Authorization", who)
+	}
+	if actAs != "" {
+		req.Header.Set(ports.ActAsHeader, actAs)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

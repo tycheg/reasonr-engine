@@ -68,6 +68,16 @@ func TestCrypto(t *testing.T) {
 	}
 }
 
+func TestImpersonation(t *testing.T) {
+	c, err := Decode([]byte("impersonation:\n  roles: [admin, support]\n"))
+	if err != nil || len(c.Impersonation) != 2 || c.Impersonation[0] != "admin" || c.Impersonation[1] != "support" {
+		t.Fatalf("impersonation: %v %v", c.Impersonation, err)
+	}
+	if c, err = Decode([]byte("# empty\n")); err != nil || c.Impersonation != nil {
+		t.Fatalf("no one acts as another actor by default: %v %v", c.Impersonation, err)
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	c, err := Decode([]byte("# empty\n"))
 	if err != nil || c.State != "main" || Type(c.Stores["main"]) != "memory" || c.Tenants["default"] != "base" || len(c.Ingress) != 1 {
@@ -111,6 +121,7 @@ func TestErrors(t *testing.T) {
 		"integrations:\n  auth: { key: x }\n":                     `2: unknown key "key"`,
 		"bus:\n  type: log\n  publish: [A.b]\n":                   "3: bus.publish is no longer supported",
 		"bus: { type: log, notifications: maybe }\n":              "notifications",
+		"impersonation: { role: admin }\n":                        `unknown key "role"`,
 	} {
 		_, err := Decode([]byte(in))
 		if err == nil || !strings.Contains(err.Error(), want) {

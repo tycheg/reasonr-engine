@@ -205,6 +205,7 @@ func (s *Server) codecIn(sc *reasonr.Schema, tenant port.Tenant) *codecs.Values 
 type call struct {
 	tenant   port.Tenant
 	caller   string
+	acting   string // the caller acting as caller (X-Reasonr-Act-As); "" — none
 	position port.Position
 	incident string
 	status   int

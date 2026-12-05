@@ -52,6 +52,10 @@ type Config struct {
 	Delivery       []string // notification delivery to other actors: websocket, longpoll
 	Ingress        []*Node  // incoming transports
 	Auth           []*Node  // authenticators
+	// Impersonation is impersonation.roles: callers with one of these
+	// roles may act as an actor of the model (X-Reasonr-Act-As); nil — no
+	// one, except in test mode.
+	Impersonation []string
 
 	// RequestRetry is integrations.retry: the retry strategy of external
 	// requests.
@@ -179,7 +183,7 @@ func Decode(data []byte) (*Config, error) {
 		return nil, err
 	}
 	keys := []string{"engine", "stores", "state", "projections", "events", "files", "bus", "integrations", "notifications",
-		"ingress", "auth", "tenants", "telemetry", "limits", "crypto", "ui", "features", "contexts", "plugins"}
+		"ingress", "auth", "impersonation", "tenants", "telemetry", "limits", "crypto", "ui", "features", "contexts", "plugins"}
 	if c.Engine != "stateless" {
 		if slices.Contains(keys, c.Engine) {
 			return nil, errAt(root.Get("engine").Line, "engine %q: the name of a configuration section", c.Engine)
@@ -340,6 +344,14 @@ func Decode(data []byte) (*Config, error) {
 	}
 	if c.Auth, err = items(root, "auth", nil); err != nil {
 		return nil, err
+	}
+	if m := root.Get("impersonation"); m != nil {
+		if err := m.Only("roles"); err != nil {
+			return nil, err
+		}
+		if c.Impersonation, err = m.Strings("roles"); err != nil {
+			return nil, err
+		}
 	}
 	if t := root.Get("tenants"); t != nil {
 		if t.Kind != Map {

@@ -47,6 +47,26 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, c *call, a
 	}
 	c.tenant = tenant
 	c.caller = callerText(a, caller)
+	actAs := r.Header.Get(ports.ActAsHeader)
+	if actAs == "" && tokenParam {
+		actAs = WSActAs(r.Header)
+	}
+	if actAs != "" {
+		by := caller
+		if s.deps.ActAs == nil {
+			http.Error(w, ports.ActAsHeader+": acting as another actor is off", http.StatusForbidden)
+			return "", reasonr.Caller{}, nil, false
+		}
+		if caller, err = s.deps.ActAs.ActAs(r.Context(), tenant, by, actAs, a); err != nil {
+			if errors.Is(err, ports.ErrForbidden) {
+				http.Error(w, err.Error(), http.StatusForbidden)
+			} else {
+				unauthorized(w, err.Error())
+			}
+			return "", reasonr.Caller{}, nil, false
+		}
+		c.caller, c.acting = auth.ActingText(a, caller, by), auth.CallerText(a, by)
+	}
 	if port.Offset(r.Context()) != 0 && (s.opts.TimeOffset == nil || !s.opts.TimeOffset(tenant)) {
 		http.Error(w, TimeOffsetHeader+": time is shifted only in test mode and for tenants with demo: true", http.StatusBadRequest)
 		return "", reasonr.Caller{}, nil, false
@@ -88,6 +108,21 @@ func WSCredentials(h http.Header) string {
 	return ""
 }
 
+// WSActAs returns the actor a WebSocket acts as from the subprotocol
+// "actas.<base64url of Type:id>" or "": a browser sets no WebSocket header.
+func WSActAs(h http.Header) string {
+	for _, v := range h.Values("Sec-WebSocket-Protocol") {
+		for _, p := range strings.Split(v, ",") {
+			if t, ok := strings.CutPrefix(strings.TrimSpace(p), "actas."); ok {
+				if data, err := base64.RawURLEncoding.DecodeString(t); err == nil {
+					return string(data)
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // credentials are the credentials from the Authorization header h and the
 // tenant named by the X-Reasonr-Tenant header (an external system token
 // for every tenant, RFC §18).
@@ -102,19 +137,7 @@ func unauthorized(w http.ResponseWriter, msg string) {
 	http.Error(w, msg, http.StatusUnauthorized)
 }
 
-func callerText(a *reasonr.Arena, c reasonr.Caller) string {
-	var b strings.Builder
-	if c.Subject.Kind != reasonr.KindNone {
-		b.WriteString(a.Format(c.Subject))
-	}
-	for _, r := range c.Roles {
-		if b.Len() > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString("role=" + r)
-	}
-	return b.String()
-}
+func callerText(a *reasonr.Arena, c reasonr.Caller) string { return auth.CallerText(a, c) }
 
 // method finds a public method of kind kind of a type by the names in the path.
 func method(sc *reasonr.Schema, typeName, name string, kind reasonr.MethodKind) (*reasonr.TypeInfo, *reasonr.MethodInfo) {
@@ -228,6 +251,10 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request, c *call) {
 	}
 	defer res.Release()
 	c.position = res.Position
+	if c.acting != "" {
+		s.log.Info("a command acting as another actor", "tenant", string(tenant), "command", ti.Name+"."+mi.Name,
+			"actor", callerText(a, caller), "by", c.acting, "position", uint64(res.Position), "rejected", len(res.Errors) > 0)
+	}
 	if res.Replayed {
 		w.Header().Set("Idempotent-Replayed", "true")
 	}

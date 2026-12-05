@@ -76,8 +76,10 @@ type Server struct {
 	receipts port.Counter // UI receipts (F16); nil without metrics
 	x        kind.Executor
 	auth     ports.Authenticator
-	log      *slog.Logger
-	opts     Options
+	// impersonator lets a caller act as an actor; nil — no one may.
+	impersonator ports.Impersonator
+	log          *slog.Logger
+	opts         Options
 
 	mu     sync.Mutex
 	codecs map[*reasonr.Schema]*codecs.Values
@@ -97,7 +99,7 @@ func New(x kind.Executor, deps ports.EdgeDeps, opts Options) *Server {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	s := &Server{x: x, auth: deps.Auth, log: deps.Logger, opts: opts,
+	s := &Server{x: x, auth: deps.Auth, impersonator: deps.ActAs, log: deps.Logger, opts: opts,
 		codecs: map[*reasonr.Schema]*codecs.Values{}, views: map[viewKey]*view{}}
 	if s.log == nil {
 		s.log = telemetry.Discard()
@@ -144,6 +146,7 @@ type req struct {
 	model  *reasonr.Model
 	app    *reasonr.UIApp
 	a      *reasonr.Arena
+	acting string // the caller acting as caller (X-Reasonr-Act-As); "" — none
 }
 
 // withApp authenticates the caller, finds the model and the app and checks
@@ -181,6 +184,9 @@ func (s *Server) withApp(h func(w http.ResponseWriter, r *http.Request, q *req))
 			return
 		}
 		q.app = q.model.UI().App(r.PathValue("app"))
+		if actAs := r.Header.Get(ports.ActAsHeader); actAs != "" && !s.actAs(w, r, q, actAs) {
+			return
+		}
 		if !enters(q.sc, q.app, q.caller) {
 			http.Error(w, "the caller is not admitted to app "+q.app.Name, http.StatusForbidden)
 			return
@@ -195,6 +201,35 @@ func (s *Server) withApp(h func(w http.ResponseWriter, r *http.Request, q *req))
 		}
 		h(w, r, q)
 	}
+}
+
+// actAs makes the caller the actor it acts as (X-Reasonr-Act-As): Type:id,
+// or a bare id of the app's first actor type. On an error it answers
+// itself and returns false.
+func (s *Server) actAs(w http.ResponseWriter, r *http.Request, q *req, actor string) bool {
+	if s.impersonator == nil {
+		http.Error(w, ports.ActAsHeader+": acting as another actor is off", http.StatusForbidden)
+		return false
+	}
+	if !strings.Contains(actor, ":") {
+		typ := q.app.Me
+		if typ == "" && len(q.app.Actors) > 0 {
+			typ = q.app.Actors[0]
+		}
+		actor = typ + ":" + actor
+	}
+	by := q.caller
+	c, err := s.impersonator.ActAs(r.Context(), q.tenant, by, actor, q.a)
+	if err != nil {
+		if errors.Is(err, ports.ErrForbidden) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+		} else {
+			unauthorized(w, err.Error())
+		}
+		return false
+	}
+	q.caller, q.acting = c, auth.CallerText(q.a, by)
+	return true
 }
 
 // enters reports whether the caller is admitted to the app: an actor type
@@ -253,6 +288,9 @@ func lang(r *http.Request, ui *reasonr.UI, app *reasonr.UIApp) string {
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request, q *req) {
 	m := q.model.Manifest(q.app.Name, lang(r, q.model.UI(), q.app), platform(r))
 	m.Test = s.opts.Test
+	if ti := q.sc.Type(q.caller.Actor); q.caller.Actor != 0 && ti != nil {
+		m.Actor = ti.Name
+	}
 	m.Receipts = s.opts.Receipts
 	m.Map = cmp.Or(s.opts.Map, DefaultMap)
 	m.Permissions, m.PermissionGroups = q.sc.Permissions, q.sc.PermissionGroups // for PermissionTree (plan 0029)
