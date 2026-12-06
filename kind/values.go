@@ -158,6 +158,18 @@ type EntitySink interface {
 	PutEntities(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, rows []EntityState) error
 }
 
+// TenantEntities are a tenant's entity states of a batch.
+type TenantEntities struct {
+	Tenant port.Tenant
+	Rows   []EntityState
+}
+
+// EntityBatchSink is an entity sink that writes the states of several
+// tenants at once (one transaction, where the store can).
+type EntityBatchSink interface {
+	PutEntitiesBatch(ctx context.Context, a *reasonr.Arena, batch []TenantEntities) error
+}
+
 // EntityState is the last state of an entity (values in the batch arena).
 type EntityState struct {
 	Type    reasonr.TypeRef

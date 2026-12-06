@@ -33,6 +33,11 @@ type EventLog interface {
 // its cursor is the position up to which the events are written.
 const EventsConsumer = "events"
 
+// ProjectionsConsumer is the effect stream consumer that writes the
+// asynchronous projections of a store: its cursor is the position up to
+// which they are applied, for every tenant.
+func ProjectionsConsumer(store string) string { return "projections:" + store }
+
 // ParseHistoryCursor parses a cursor of HistoryPage; "" is the newest end.
 func ParseHistoryCursor(s string) (port.HistoryCursor, error) {
 	if s == "" {

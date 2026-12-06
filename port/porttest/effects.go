@@ -367,4 +367,21 @@ func RunRowSink(t *testing.T, open Open) {
 	if err != nil || !sameIDs(got, uuid(1)) {
 		t.Fatalf("a search: %v %v", ids(got), err)
 	}
+	// port.RowBatchSink (if the store has it): the rows of two tenants at
+	// once, each by the rules of PutRows.
+	if bs, ok := s.(port.RowBatchSink); ok {
+		older, other := order(1, "ann", 10), order(2, "bob", 20)
+		older.Version, older.State = 4, state("v", 4)
+		other.Version, other.State = 1, state("v", 1)
+		must(t, bs.PutRowsBatch(ctx(t), []port.TenantRows{
+			{Tenant: T1, Rows: []port.RowWrite{{Table: Orders, Row: older}}},
+			{Tenant: T2, Rows: []port.RowWrite{{Table: Orders, Row: other}}},
+		}))
+		if r := load(t, rs, T1, Orders, uuid(1)); r.Version != 5 {
+			t.Fatalf("a batch writes no older version: %+v", r)
+		}
+		if r := load(t, rs, T2, Orders, uuid(2)); r.Version != 1 || !sameJSON(r.State, state("v", 1)) {
+			t.Fatalf("a batch writes each tenant's rows: %+v", r)
+		}
+	}
 }

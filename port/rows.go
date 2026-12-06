@@ -373,6 +373,18 @@ type RowSink interface {
 	PutRows(ctx context.Context, tenant Tenant, rows []RowWrite) error
 }
 
+// TenantRows are a tenant's rows of a batch.
+type TenantRows struct {
+	Tenant Tenant
+	Rows   []RowWrite
+}
+
+// RowBatchSink is a row sink that writes the rows of several tenants in
+// one transaction, by the rules of PutRows.
+type RowBatchSink interface {
+	PutRowsBatch(ctx context.Context, batch []TenantRows) error
+}
+
 // TimerExport is the state of a tenant a transfer moves between engines.
 type TimerExport struct {
 	Timers    []TimerRecord

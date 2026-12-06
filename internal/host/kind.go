@@ -153,7 +153,7 @@ func (h *hostOf) Effects(c kind.EffectsConfig) (*kind.Effects, error) {
 		if !ok {
 			return nil, fmt.Errorf("store %q does not keep projections", st)
 		}
-		consumers = append(consumers, &dispatch.Projections{ConsumerName: "projections:" + st, Store: ps, Catalog: c.Catalog, Names: byStore[st]})
+		consumers = append(consumers, &dispatch.Projections{ConsumerName: kind.ProjectionsConsumer(st), Store: ps, Catalog: c.Catalog, Names: byStore[st]})
 	}
 	for _, k := range c.Consumers {
 		consumers = append(consumers, k)

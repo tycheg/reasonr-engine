@@ -445,30 +445,94 @@ func (s *Store) PutEntities(ctx context.Context, tenant port.Tenant, a *reasonr.
 	if len(rows) == 0 {
 		return nil
 	}
-	m, err := s.model(tenant)
+	writes, err := s.entityRows(ctx, tenant, a, rows)
 	if err != nil {
 		return err
+	}
+	return sink.PutRows(ctx, tenant, writes)
+}
+
+var _ kind.EntityBatchSink = (*Store)(nil)
+
+// PutEntitiesBatch writes the entity states of several tenants
+// (kind.EntityBatchSink): the rows encoded in a, then written by the
+// database's batches (port.RowBatchSink), several at once; else tenant by
+// tenant.
+func (s *Store) PutEntitiesBatch(ctx context.Context, a *reasonr.Arena, batch []kind.TenantEntities) error {
+	bs, ok := s.db.(port.RowBatchSink)
+	if !ok {
+		for _, t := range batch {
+			if err := s.PutEntities(ctx, t.Tenant, a, t.Rows); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	out := make([]port.TenantRows, 0, len(batch))
+	for _, t := range batch {
+		if len(t.Rows) == 0 {
+			continue
+		}
+		writes, err := s.entityRows(ctx, t.Tenant, a, t.Rows)
+		if err != nil {
+			return err
+		}
+		out = append(out, port.TenantRows{Tenant: t.Tenant, Rows: writes})
+	}
+	if len(out) <= 1 {
+		if len(out) == 0 {
+			return nil
+		}
+		return bs.PutRowsBatch(ctx, out)
+	}
+	// The tenants' rows are apart: up to batchWorkers transactions write
+	// them at once, as one connection would wait on each round trip.
+	parts := make([][]port.TenantRows, min(batchWorkers, len(out)))
+	for i, t := range out {
+		parts[i%len(parts)] = append(parts[i%len(parts)], t)
+	}
+	errs := make(chan error, len(parts))
+	for _, part := range parts {
+		go func() { errs <- bs.PutRowsBatch(ctx, part) }()
+	}
+	var first error
+	for range parts {
+		if err := <-errs; err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// batchWorkers is how many transactions write a batch's tenants at once.
+const batchWorkers = 4
+
+// entityRows encodes a tenant's entity states as rows.
+func (s *Store) entityRows(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, rows []kind.EntityState) ([]port.RowWrite, error) {
+	m, err := s.model(tenant)
+	if err != nil {
+		return nil, err
 	}
 	seal := s.ring.Sealer(tenant)
 	if m.personal {
 		if err := seal.Ready(ctx); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	writes := make([]port.RowWrite, 0, len(rows))
 	for _, e := range rows {
 		tb, err := m.table(e.Type)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		row, err := m.encodeRow(ctx, seal, tb, a, e.ID, e.State.Value())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		row.Version = e.Version
 		writes = append(writes, port.RowWrite{Table: &tb.port, Row: row})
 	}
-	return sink.PutRows(ctx, tenant, writes)
+	return writes, nil
 }
 
 // LastSchema returns the schema of the model written last (ports.SchemaStore).
