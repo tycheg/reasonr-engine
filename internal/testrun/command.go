@@ -47,7 +47,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	format := fl.String("format", "text", "output format: text or json")
 	verbose := fl.Bool("v", false, "print every test and its steps: errors, notifications, external requests")
 	determinism := fl.Bool("check-determinism", false, "run each command twice and compare the units of work (the memory driver)")
-	transitions := fl.Bool("transitions", false, "print the transitions of state machines no test on the memory driver went through")
+	coverage := fl.String("coverage", "", "comma-separated coverage reports: ui — the app places no step went through (--driver web), transitions — the state machine transitions no test went through (--driver memory), model — the public commands and queries no test calls, the events no test raises, the errors no test expects (--driver memory)")
 	driverList := fl.String("driver", "memory", "comma-separated drivers: memory, api, web, mobile; a test runs on them in order")
 	serverURL := fl.String("url", "", "the test mode server address for api and web; without it the server starts in process")
 	cfgPath := fl.String("config", "", "the configuration of the server in process (engine.yaml); by default everything is in memory")
@@ -90,10 +90,15 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 		fmt.Fprintln(stderr, "reasonr: --check-determinism is only for the memory driver")
 		return 2
 	}
+	cov, err := parseCoverage(*coverage, drivers)
+	if err != nil {
+		fmt.Fprintf(stderr, "reasonr: --coverage: %v\n", err)
+		return 2
+	}
 	if slices.Contains(drivers, "web") {
 		defer env.Web.Close()
 	}
-	opts := Options{CheckDeterminism: *determinism, Seed: *seed, Transitions: *transitions}
+	opts := Options{CheckDeterminism: *determinism, Seed: *seed, Coverage: cov}
 	if *runRe != "" {
 		re, err := regexp.Compile(*runRe)
 		if err != nil {
@@ -178,6 +183,39 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 		}
 	}
 	return code
+}
+
+// CoverageKinds are the --coverage reports; branches, the coverage of
+// code (every branch of an if gone through), is on the roadmap.
+var CoverageKinds = []string{"ui", "transitions", "model"}
+
+// parseCoverage parses --coverage: kinds from CoverageKinds, each with the
+// driver it is counted on.
+func parseCoverage(list string, drivers []string) (Coverage, error) {
+	var c Coverage
+	if strings.TrimSpace(list) == "" {
+		return c, nil
+	}
+	for _, k := range strings.Split(list, ",") {
+		k = strings.TrimSpace(k)
+		need := "memory"
+		switch k {
+		case "ui":
+			c.UI, need = true, "web"
+		case "transitions":
+			c.Transitions = true
+		case "model":
+			c.Model = true
+		case "branches":
+			return c, errors.New("branches, the coverage of code, is not there yet")
+		default:
+			return c, fmt.Errorf("unknown report %q (%s)", k, strings.Join(CoverageKinds, ", "))
+		}
+		if !slices.Contains(drivers, need) {
+			return c, fmt.Errorf("%s is counted on the %s driver: add it to --driver", k, need)
+		}
+	}
+	return c, nil
 }
 
 // parseDrivers parses --driver: names from Drivers without repeats.
@@ -279,6 +317,9 @@ func runModule(ctx context.Context, mod *reasonr.Module, dir string, drivers []s
 		rep.Module = dir
 		for _, f := range finish {
 			f(rep)
+		}
+		if !opts.Coverage.UI {
+			rep.Uncovered = nil
 		}
 		if only != nil && len(rep.Tests) == 0 {
 			continue // this model does not have the chosen test

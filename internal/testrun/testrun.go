@@ -36,9 +36,21 @@ type Options struct {
 	prepared *prepared // a ready program (a worker); nil — prepare it
 	// Select — only the tests with these names (--affected); nil — all.
 	Select map[string]bool
-	// Transitions counts the transitions of state machines the tests on the
-	// memory driver went through (--transitions, compiler plan 0031).
+	// Coverage are the coverage reports to count (--coverage).
+	Coverage Coverage
+}
+
+// Coverage are the kinds of test coverage (reasonrd test --coverage ui,
+// transitions,model; branches, the coverage of code, is on the roadmap).
+type Coverage struct {
+	// UI: the places of the apps no step went through (--driver web).
+	UI bool
+	// Transitions: the transitions of state machines no test went through
+	// (--driver memory, compiler plan 0031).
 	Transitions bool
+	// Model: the public commands and queries no test calls, the events no
+	// test raises, the errors no test expects (--driver memory).
+	Model bool
 }
 
 // Driver is a driver of test runs (RFC §27.3).
@@ -66,12 +78,15 @@ type Report struct {
 	Module    string // the module path for the report; set by the caller
 	Extension string // "" — the base model
 	Tests     []Test
-	// Uncovered are the UI places no step went through (--driver web
-	// --coverage); nil — coverage was not counted.
+	// Uncovered are the UI places no step went through (--coverage ui);
+	// nil — not counted.
 	Uncovered []string
 	// UncoveredMoves are the transitions of state machines no test went
-	// through (--transitions); nil — they were not counted.
+	// through (--coverage transitions); nil — not counted.
 	UncoveredMoves []string
+	// UncoveredMembers are the members of the model no test touched
+	// (--coverage model); nil — not counted.
+	UncoveredMembers []string
 }
 
 // Failed returns the number of failed tests.
@@ -115,8 +130,12 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 		drivers = []Driver{{Name: "memory"}}
 	}
 	var seen *moves
-	if opts.Transitions {
+	if opts.Coverage.Transitions {
 		seen = &moves{}
+	}
+	var touched *members
+	if opts.Coverage.Model {
+		touched = newMembers()
 	}
 	results := make([]*reasonr.TestResult, len(names))
 	errs := make([]error, len(names))
@@ -130,7 +149,7 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			start := time.Now()
-			results[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen)
+			results[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen, touched)
 			took[i] = time.Since(start)
 		}()
 		if par == 1 {
@@ -157,13 +176,16 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 	if seen != nil {
 		rep.UncoveredMoves = seen.uncovered(mach.Schema())
 	}
+	if touched != nil {
+		rep.UncoveredMembers = touched.uncovered(mach.Schema())
+	}
 	return rep, nil
 }
 
 // runs runs a test on the drivers in order: on each as many times as its
 // first run says. Failures carry the driver, failures after the test's
 // first run carry the run number (from 1).
-func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Driver, opts Options, seen *moves) (*reasonr.TestResult, error) {
+func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Driver, opts Options, seen *moves, touched *members) (*reasonr.TestResult, error) {
 	var out *reasonr.TestResult
 	n := 0 // test runs before the current one
 	for _, drv := range drivers {
@@ -174,8 +196,13 @@ func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Drive
 				// The test clock goes from the current time (RFC §27.5).
 				e := memory.New(mach, memory.Options{Now: time.Now().UTC(), CheckDeterminism: opts.CheckDeterminism, Backend: opts.Backend})
 				d = newMemoryDriver(e)
-				if seen != nil {
-					release = func() { seen.collect(e) }
+				release = func() {
+					if seen != nil {
+						seen.collect(e)
+					}
+					if touched != nil {
+						touched.collect(e)
+					}
 				}
 			} else {
 				var err error
@@ -190,6 +217,9 @@ func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Drive
 			release()
 			if err != nil {
 				return nil, err
+			}
+			if touched != nil && drv.New == nil {
+				touched.touch(mach.Schema(), res.Touched)
 			}
 			for i := range res.Failures {
 				if drv.New != nil {

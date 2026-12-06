@@ -30,6 +30,7 @@ var (
 	msgRun       = "run %d (%s): "
 	msgUncovered = "UI places not covered: %d"
 	msgMoves     = "transitions not covered: %d"
+	msgMembers   = "model members not covered: %d"
 	msgNone      = "none"
 	msgOK        = "tests: %d"
 	msgFailed    = "failed: %d of %d"
@@ -150,6 +151,12 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 			fmt.Fprintf(&b, "    %s\n", m)
 		}
 	}
+	if len(rep.UncoveredMembers) > 0 {
+		fmt.Fprintf(&b, msgMembers+"\n", len(rep.UncoveredMembers))
+		for _, m := range rep.UncoveredMembers {
+			fmt.Fprintf(&b, "    %s\n", m)
+		}
+	}
 	name := rep.Module
 	if rep.Extension != "" {
 		name += " [" + rep.Extension + "]"
@@ -174,10 +181,12 @@ type jsonModel struct {
 	Passed    int        `json:"passed"`
 	Failed    int        `json:"failed"`
 	Tests     []jsonTest `json:"tests"`
-	// Uncovered are the places without steps (--coverage).
+	// Uncovered are the places without steps (--coverage ui).
 	Uncovered []string `json:"uncovered,omitempty"`
-	// UncoveredMoves are the transitions no test went through (--transitions).
+	// UncoveredMoves are the transitions no test went through (--coverage transitions).
 	UncoveredMoves []string `json:"uncoveredTransitions,omitempty"`
+	// UncoveredMembers are the members of the model no test touched (--coverage model).
+	UncoveredMembers []string `json:"uncoveredMembers,omitempty"`
 }
 
 type jsonTest struct {
@@ -231,7 +240,7 @@ func WriteJSON(w io.Writer, reps []*Report, verbose bool) error {
 	out := jsonOutput{Version: JSONVersion, Models: []jsonModel{}}
 	for _, rep := range reps {
 		jm := jsonModel{Module: rep.Module, Extension: rep.Extension, Failed: rep.Failed(), Tests: []jsonTest{}, Uncovered: rep.Uncovered,
-			UncoveredMoves: rep.UncoveredMoves}
+			UncoveredMoves: rep.UncoveredMoves, UncoveredMembers: rep.UncoveredMembers}
 		jm.Passed = len(rep.Tests) - jm.Failed
 		for i := range rep.Tests {
 			t := &rep.Tests[i]

@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"testing"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
@@ -94,15 +95,15 @@ func BenchmarkTaxi(b *testing.B) {
 	}
 }
 
-// TestTransitions: --transitions lists the transitions of state machines
+// TestTransitions: --coverage transitions lists the transitions of state machines
 // that no test went through, and only those (compiler plan 0031).
 func TestTransitions(t *testing.T) {
 	m := load(t, testmodels.Dir("machines"), "")
-	all, err := Run(context.Background(), m, Options{Transitions: true, Run: regexp.MustCompile("^$")})
+	all, err := Run(context.Background(), m, Options{Coverage: Coverage{Transitions: true}, Run: regexp.MustCompile("^$")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(context.Background(), m, Options{Transitions: true})
+	rep, err := Run(context.Background(), m, Options{Coverage: Coverage{Transitions: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,4 +111,32 @@ func TestTransitions(t *testing.T) {
 		t.Fatalf("without tests %d uncovered, with them %d: %v", len(all.UncoveredMoves), len(rep.UncoveredMoves), rep.UncoveredMoves)
 	}
 	t.Logf("uncovered: %v", rep.UncoveredMoves)
+}
+
+// TestModelCoverage: --coverage model lists the public commands and queries
+// no test step calls, the events no test raises and the errors no test
+// expects — a query the steps reach only through another is listed.
+func TestModelCoverage(t *testing.T) {
+	m := load(t, testmodels.Dir("history"), "")
+	none, err := Run(context.Background(), m, Options{Coverage: Coverage{Model: true}, Run: regexp.MustCompile("^$")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(context.Background(), m, Options{Coverage: Coverage{Model: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"command Account.Open: no test calls it", "event Account.opened: no test raises it", "query Account.History: no test calls it"} {
+		if !slices.Contains(none.UncoveredMembers, want) {
+			t.Errorf("without tests, %q is not listed: %v", want, none.UncoveredMembers)
+		}
+	}
+	for _, got := range []string{"command Account.Open: no test calls it", "command Account.Close: no test calls it", "event Account.deposited: no test raises it", "query Account.Look: no test calls it"} {
+		if slices.Contains(rep.UncoveredMembers, got) {
+			t.Errorf("%q is listed though the tests touch it: %v", got, rep.UncoveredMembers)
+		}
+	}
+	if !slices.Contains(rep.UncoveredMembers, "query Account.History: no test calls it") {
+		t.Errorf("a query only Look calls is not listed: %v", rep.UncoveredMembers)
+	}
 }

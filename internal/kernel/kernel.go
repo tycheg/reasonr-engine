@@ -441,7 +441,7 @@ type env struct {
 	tenant port.Tenant
 	schema *reasonr.Schema
 	ids    *idLog
-	blind  *blindTarget // a blind write's entity, not loaded (plan 0032); nil — none
+	blind  *blindTarget  // a blind write's entity, not loaded (plan 0032); nil — none
 	after  port.Position // the query's After: histories wait for the event store to reach it
 }
 

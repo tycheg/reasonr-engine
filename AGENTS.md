@@ -52,9 +52,13 @@ The language, the work loop with `reasonr check` and the JSON format of diagnost
 | `steps` | With `-v`: the `section`, the `text` of the step, `says` — the step by its command's `@title`, and its outcome — `errors` with `errorSays`, their texts by `@title` ("" for an error without one), `notifications` (with the recipient `to`), `requests` |
 | `run` | The test run number (from 1) on a failure, if the test ran several times: on several drivers (`--driver api,web`) or through several web places; absent in the first run |
 | `driver` | The run's driver on a failure: `api`, `web`; absent for `memory` |
-| `uncovered` | `--driver web --coverage`: places of the model's apps no step went through |
+| `uncovered` | `--coverage ui` (`--driver web`): places of the model's apps no step went through |
+| `uncoveredTransitions` | `--coverage transitions` (`--driver memory`): transitions of state machines no test went through |
+| `uncoveredMembers` | `--coverage model` (`--driver memory`): public commands and queries no test step calls, events no test raises, errors no test expects |
 
 The rules of `then` checks (RFC §27.1): the errors of the `when` step are compared with the listed ones exactly, as a set; notifications and external requests — "contains"; arguments and `matches` fields — only the written ones. A notification without `to` in `then` matches any recipient. Step arguments are as for an API client: an omitted parameter gets its default, `PageRequest` — `size 20`. `matches` compares only value objects: the result of a page query cannot be checked that way. Each test runs on an empty engine at the current time: `time offset +20s` moves the clock forward (the timers that come due fire), `time offset -30d` moves it back; tests do not compare dates, time is relative to `now`. `given` allows `let`, `for`, `while`, `if` and `range(n)`; `faker.name()`, `faker.phone()`… give plausible values, deterministic by the test name and `--seed` (an error in the model, E0222).
+
+Coverage: `--coverage ui,transitions,model` — any of the reports, comma-separated. `ui` — the places of the apps no step went through (counted on `--driver web`); `transitions` — the transitions of state machines no test went through; `model` — the public commands and queries no step calls (in `given`, `when` or `then`), the events no unit of work raised, the errors no `then` expects (both on `--driver memory`, the reference). A query reached only through another query, an event raised only by a command no test runs, an error no test provokes — each is listed; make the lists empty. The coverage of code (every branch of an `if`) is on the roadmap.
 
 Exit codes of `reasonrd test`: 0 — every test passed, 1 — failures or model errors (the diagnostics go to stderr; fix them with `reasonr check`), 2 — a fault.
 
@@ -72,6 +76,6 @@ The model is available to agents over MCP (RFC §31.3.2): `POST /mcp` in test mo
 - If a step has several places, the test runs k times; failures from the second run on carry `run`.
 - A `ui` failure means the place is hidden by `visible:`, the caller does not have it, or the row was not found. A `when` step from which the test expects errors passes when the place is hidden: the UI rightly did not allow the action.
 - A step error the server returned but the UI did not show with the label `error:<name>` is a driver fault (code 2).
-- `--coverage` prints the places without steps: add a test that goes through the place.
+- `--coverage ui` prints the places without steps: add a test that goes through the place.
 - `--place <place>` runs the steps of that method only through that place.
 - `--artifacts <dir>` saves screenshots of failures, `-v` prints the steps.
