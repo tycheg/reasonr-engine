@@ -62,8 +62,9 @@ func (m *members) collect(e *memory.Engine) {
 // uncovered lists, in declaration order, the public commands and queries
 // no test calls, the events no test raises and the errors no test
 // expects. A trait's member counts once, wherever a test touches one of
-// its copies; the members of external systems and the ones the compiler
-// generates (machine checks, fan-outs) are not counted.
+// its copies; the members of external systems, of the modules the model
+// requires and the ones the framework writes (machine checks, fan-outs)
+// are not counted.
 func (m *members) uncovered(s *reasonr.Schema) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -76,8 +77,8 @@ func (m *members) uncovered(s *reasonr.Schema) []string {
 	traits := map[string]*item{}
 	for i := range s.Types {
 		ti := &s.Types[i]
-		if ti.Kind == reasonr.TypeExternal {
-			continue
+		if ti.Kind == reasonr.TypeExternal || ti.Module != "" {
+			continue // an external system; a module the model requires has its own tests
 		}
 		for j := range ti.Methods {
 			mi := &ti.Methods[j]
