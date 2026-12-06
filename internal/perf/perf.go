@@ -1,5 +1,6 @@
 // Package perf runs performance tests (RFC §27.6): a *.perf.rr test fills
-// the tenant with its given section once, then the user path when runs
+// the tenant with its given section once, then the user path when — from
+// the variables given left (the identifiers it issued) — runs
 // with many virtual users on an open-model schedule (paths start at the
 // given rate rather than in a "closed loop": server latencies do not lower
 // the load), and each API call is measured. The interpreter evaluates the
@@ -123,6 +124,7 @@ type Runner struct {
 	opts   Options
 	tenant string
 	client *http.Client
+	given  *reasonr.GivenState // the variables of given: every path starts from them
 }
 
 // Prepare fills the tenant: an ephemeral server tenant and the test's given steps.
@@ -131,7 +133,8 @@ func Prepare(ctx context.Context, mach *reasonr.Model, test string, opts Options
 	if err != nil {
 		return nil, err
 	}
-	res, err := mach.RunScenario(ctx, test, d, reasonr.TestOptions{Seed: opts.Seed, Phase: reasonr.PhaseGiven})
+	given := &reasonr.GivenState{}
+	res, err := mach.RunScenario(ctx, test, d, reasonr.TestOptions{Seed: opts.Seed, Phase: reasonr.PhaseGiven, Given: given})
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +146,7 @@ func Prepare(ctx context.Context, mach *reasonr.Model, test string, opts Options
 		opts.MaxInFlight = 10_000
 	}
 	tr := &http.Transport{MaxIdleConns: opts.MaxInFlight, MaxIdleConnsPerHost: opts.MaxInFlight, IdleConnTimeout: time.Minute}
-	return &Runner{mach: mach, test: test, opts: opts, tenant: d.Tenant(),
+	return &Runner{mach: mach, test: test, opts: opts, tenant: d.Tenant(), given: given,
 		client: &http.Client{Transport: tr, Timeout: 30 * time.Second}}, nil
 }
 
@@ -211,7 +214,7 @@ func (r *Runner) Load(ctx context.Context, rate float64, ramp, duration time.Dur
 		go func(seed uint64) {
 			defer func() { inflight.Add(-1); wg.Done() }()
 			d := testrun.NewPerfDriver(r.opts.Base, r.tenant, r.mach.Schema(), r.client, rec.observe)
-			res, err := r.mach.RunScenario(ctx, r.test, d, reasonr.TestOptions{Seed: seed, Phase: reasonr.PhaseWhen})
+			res, err := r.mach.RunScenario(ctx, r.test, d, reasonr.TestOptions{Seed: seed, Phase: reasonr.PhaseWhen, Given: r.given})
 			if err == nil && !faulted(res) {
 				paths.Add(1)
 			}
