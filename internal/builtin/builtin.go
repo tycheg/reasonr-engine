@@ -228,7 +228,7 @@ func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
 		opts.Receipts = r
 	}
 	if m := n.Get("map"); m != nil {
-		if err := m.Only("tiles", "attribution"); err != nil {
+		if err := m.Only("tiles", "attribution", "style", "style_dark"); err != nil {
 			return opts, err
 		}
 		tiles := &reasonr.MapTiles{}
@@ -239,8 +239,14 @@ func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
 		if tiles.Attribution, err = m.String("attribution", ""); err != nil {
 			return opts, err
 		}
-		if tiles.Tiles == "" {
-			return opts, fmt.Errorf("ui.map: tiles is needed: a URL with {z}, {x} and {y}")
+		if tiles.Style, err = m.String("style", ""); err != nil {
+			return opts, err
+		}
+		if tiles.StyleDark, err = m.String("style_dark", ""); err != nil {
+			return opts, err
+		}
+		if tiles.Tiles == "" && tiles.Style == "" {
+			return opts, fmt.Errorf("ui.map: tiles (a URL with {z}, {x} and {y}) or style (a MapLibre style) is needed")
 		}
 		opts.Map = tiles
 	}

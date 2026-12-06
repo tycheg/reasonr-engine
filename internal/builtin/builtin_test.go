@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	reasonr "github.com/tycheg/reasonr-compiler"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,5 +52,29 @@ func TestLocalKMS(t *testing.T) {
 		if _, err := f(n, d); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v; want %q", src, err, want)
 		}
+	}
+}
+
+// TestUIMap: ui.map takes raster tiles or a MapLibre style with its dark
+// one; it needs one of them.
+func TestUIMap(t *testing.T) {
+	read := func(yaml string) (*reasonr.MapTiles, error) {
+		t.Helper()
+		cfg, err := config.Decode([]byte("ingress:\n  - type: http\n    ui:\n      " + yaml + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts, err := uiOptions(cfg.Ingress[0].Get("ui"), registry.Deps{})
+		return opts.Map, err
+	}
+	m, err := read("map: { style: /ui/map/fareline-light.json, style_dark: /ui/map/fareline-dark.json }")
+	if err != nil || m == nil || m.Style != "/ui/map/fareline-light.json" || m.StyleDark != "/ui/map/fareline-dark.json" || m.Tiles != "" {
+		t.Fatalf("a style: %+v %v", m, err)
+	}
+	if m, err := read("map: { tiles: \"https://tiles.example/{z}/{x}/{y}.png\" }"); err != nil || m.Tiles == "" {
+		t.Fatalf("tiles: %+v %v", m, err)
+	}
+	if _, err := read("map: { attribution: x }"); err == nil || !strings.Contains(err.Error(), "tiles") {
+		t.Fatalf("neither tiles nor a style: %v", err)
 	}
 }
