@@ -67,7 +67,17 @@ type Dispatcher struct {
 	Now      func() time.Time
 	// Pause is the pause before a retry after a fault; nil — RetryPause.
 	Pause func(attempt int) time.Duration
+	// Retain is how long the outbox keeps an entry every consumer has
+	// processed (the test API and an investigation read recent units);
+	// 0 — OutboxRetention.
+	Retain time.Duration
+	// TrimEvery is the pause between trims of the outbox; 0 — a minute.
+	TrimEvery time.Duration
 }
+
+// OutboxRetention is how long the outbox keeps the units every consumer
+// has processed, by default.
+const OutboxRetention = time.Hour
 
 // RetryPause is the pause before retrying a delivery after a fault: 1, 2,
 // 4… s, at most a minute.
@@ -100,6 +110,12 @@ func (d *Dispatcher) defaults() {
 	if d.Holder == "" {
 		d.Holder = holder()
 	}
+	if d.Retain == 0 {
+		d.Retain = OutboxRetention
+	}
+	if d.TrimEvery == 0 {
+		d.TrimEvery = time.Minute
+	}
 }
 
 // holder is the instance name in leases: the host, the process and a random suffix.
@@ -122,13 +138,68 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 		w := &worker{d: d, c: c, delivered: delivered, failed: failed, dead: dead, lag: lag}
 		go func() { errs <- w.run(ctx) }()
 	}
+	trimmed := make(chan struct{})
+	go func() {
+		defer close(trimmed)
+		d.trim(ctx)
+	}()
 	var first error
 	for range d.Consumers {
 		if err := <-errs; err != nil && first == nil {
 			first = err
 		}
 	}
+	<-trimmed
 	return first
+}
+
+// trim deletes from the outbox, under a lease, the units every consumer has
+// processed and that are older than Retain (a kind that keeps its outbox in
+// memory trims it by the smallest cursor the same way); a source without
+// port.OutboxTrimmer keeps them.
+func (d *Dispatcher) trim(ctx context.Context) {
+	ot, ok := d.Effects.(port.OutboxTrimmer)
+	if !ok || len(d.Consumers) == 0 {
+		return
+	}
+	trimmed := d.Metrics.Counter("reasonr_outbox_trimmed_total", "Outbox entries deleted after every consumer processed them.")
+	defer release(d.Coord, "dispatch:trim", d.Holder, d.Now())
+	for {
+		sleep(ctx, d.TrimEvery)
+		if ctx.Err() != nil {
+			return
+		}
+		if ok, err := d.Coord.Acquire(ctx, "dispatch:trim", d.Holder, d.Now(), d.LeaseTTL); err != nil || !ok {
+			continue
+		}
+		upto, err := d.processed(ctx)
+		if err != nil || upto == 0 {
+			continue
+		}
+		n, err := ot.Trim(ctx, upto, d.Now().Add(-d.Retain))
+		if err != nil {
+			if ctx.Err() == nil {
+				d.Log.Warn("dispatcher: the outbox is not trimmed", "upto", uint64(upto), "error", err)
+			}
+			continue
+		}
+		trimmed.Add(float64(n))
+	}
+}
+
+// processed is the position every consumer has processed: the smallest cursor.
+func (d *Dispatcher) processed(ctx context.Context) (port.Position, error) {
+	var low port.Position
+	for i, c := range d.Consumers {
+		pos, err := d.Coord.Cursor(ctx, c.Name())
+		if err != nil {
+			return 0, err
+		}
+		if i == 0 || pos < low {
+			low = pos
+		}
+	}
+	return low, nil
 }
 
 type worker struct {

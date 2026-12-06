@@ -148,12 +148,45 @@ func RunOutbox(t *testing.T, open Open) {
 		t.Fatalf("Wait returned without a new unit: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	commit(t, rs, T2, unit(Orders))
+	pos = append(pos, commit(t, rs, T2, unit(Orders)))
 	select {
 	case err := <-done:
 		must(t, err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("Wait did not return after a new unit")
+	}
+	if ot, ok := s.(port.OutboxTrimmer); ok {
+		trimOutbox(t, s, ob, ot, pos)
+	}
+}
+
+// trimOutbox checks port.OutboxTrimmer on the units at pos: only those
+// up to the position and written before the moment go, a dead letter's
+// unit stays for a retry, and the reading after the position goes on.
+func trimOutbox(t *testing.T, s any, ob port.Outbox, ot port.OutboxTrimmer, pos []port.Position) {
+	t.Helper()
+	if n, err := ot.Trim(ctx(t), pos[2], time.Now().Add(-time.Hour)); err != nil || n != 0 {
+		t.Fatalf("Trim of units newer than the moment: %d %v", n, err)
+	}
+	dead := false
+	if c, ok := s.(port.Coordinator); ok {
+		must(t, c.Bury(ctx(t), port.DeadLetter{Consumer: "bus", Position: pos[1], Item: -1, Tenant: T2, Reason: "no topic", At: Start}))
+		dead = true
+	}
+	want := int64(3)
+	if dead {
+		want = 2
+	}
+	if n, err := ot.Trim(ctx(t), pos[2], time.Now().Add(time.Minute)); err != nil || n != want {
+		t.Fatalf("Trim up to %d: %d deleted, want %d: %v", pos[2], n, want, err)
+	}
+	if got, err := ob.Read(ctx(t), pos[2], 10); err != nil || len(got) != 1 || got[0].Position != pos[3] {
+		t.Fatalf("Read after the trimmed position: %+v %v", got, err)
+	}
+	if dead {
+		if got, err := ob.Read(ctx(t), pos[1]-1, 1); err != nil || len(got) != 1 || got[0].Position != pos[1] {
+			t.Fatalf("the unit of a dead letter after Trim: %+v %v", got, err)
+		}
 	}
 }
 

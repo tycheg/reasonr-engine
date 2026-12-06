@@ -288,6 +288,15 @@ type Outbox interface {
 	Wait(ctx context.Context, after Position) error
 }
 
+// OutboxTrimmer deletes the outbox entries the effect stream no longer
+// needs (optional for an Outbox): those at positions no greater than upto
+// (every consumer has processed them) written before before, except the
+// positions of dead letters, which a retry reads again. It returns the
+// number deleted.
+type OutboxTrimmer interface {
+	Trim(ctx context.Context, upto Position, before time.Time) (int64, error)
+}
+
 // AsyncProjections is a store of projections written from the effect
 // stream. Apply writes the rows of the unit at position pos (version pos)
 // unless the row or its deletion mark is newer, then erases the values of

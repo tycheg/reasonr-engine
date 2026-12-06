@@ -16,6 +16,7 @@ import (
 var (
 	_ kind.TimerSource     = (*Store)(nil)
 	_ kind.EffectSource    = (*Store)(nil)
+	_ port.OutboxTrimmer   = (*Store)(nil)
 	_ kind.ProjectionStore = (*Store)(nil)
 	_ ports.EventStore     = (*Store)(nil)
 	_ kind.RequestQueue    = (*Store)(nil)
@@ -128,6 +129,16 @@ func (s *Store) Read(ctx context.Context, from port.Position, limit int) ([]kind
 		out = append(out, cu)
 	}
 	return out, nil
+}
+
+// Trim deletes the outbox entries every consumer has processed
+// (port.OutboxTrimmer); a database without the port keeps them.
+func (s *Store) Trim(ctx context.Context, upto port.Position, before time.Time) (int64, error) {
+	ot, ok := s.db.(port.OutboxTrimmer)
+	if !ok {
+		return 0, nil
+	}
+	return ot.Trim(ctx, upto, before)
 }
 
 // Wait waits for a unit of work after the position (port.EffectSource).

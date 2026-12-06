@@ -266,3 +266,72 @@ func TestDeletedTenant(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// trimming is an effect source that records the outbox trims.
+type trimming struct {
+	*memory.Store
+	mu    sync.Mutex
+	trims []trimCall
+}
+
+type trimCall struct {
+	upto   port.Position
+	before time.Time
+}
+
+func (s *trimming) Trim(_ context.Context, upto port.Position, before time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trims = append(s.trims, trimCall{upto, before})
+	return 0, nil
+}
+
+func (s *trimming) last() (trimCall, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.trims) == 0 {
+		return trimCall{}, false
+	}
+	return s.trims[len(s.trims)-1], true
+}
+
+// stuck is a consumer that cannot deliver: its cursor stays.
+type stuck struct{}
+
+func (stuck) Name() string { return "stuck" }
+func (stuck) Deliver(context.Context, *kind.CommittedUnit, int, func(int, string) error) error {
+	return io.ErrUnexpectedEOF
+}
+
+// TestTrim: the dispatcher trims the outbox up to the smallest cursor of
+// its consumers and keeps the last Retain; a consumer that has processed
+// nothing keeps everything.
+func TestTrim(t *testing.T) {
+	f := newFixture(t)
+	src := &trimming{Store: f.store}
+	events := memory.NewEvents()
+	d := f.dispatcher(&dispatch.Events{Sink: events}, &dispatch.Projections{ConsumerName: "projections:views", Store: f.views,
+		Catalog: f.programs, Names: map[string]bool{"BoxView": true}})
+	d.Effects, d.TrimEvery, d.Retain, d.Now = src, 5*time.Millisecond, 10*time.Minute, func() time.Time { return start }
+	b := f.box()
+	var last port.Position
+	for range 3 {
+		last = f.put(b, 1)
+	}
+	stop := run(d)
+	waitFor(t, func() bool { c, ok := src.last(); return ok && c.upto == last })
+	stop()
+	if c, _ := src.last(); !c.before.Equal(start.Add(-10 * time.Minute)) {
+		t.Fatalf("trimmed before %v, not Retain before now", c.before)
+	}
+
+	src = &trimming{Store: f.store}
+	d = f.dispatcher(&dispatch.Events{Sink: events}, stuck{})
+	d.Effects, d.TrimEvery = src, 5*time.Millisecond
+	stop = run(d)
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	if c, ok := src.last(); ok {
+		t.Fatalf("trimmed up to %d while a consumer has processed nothing", c.upto)
+	}
+}
