@@ -29,6 +29,10 @@ type State struct {
 	Pending bool              `json:"pending,omitempty"`
 	// Rows hold the visibility of the row's nodes (by number) in each row of Data.
 	Rows map[string][]bool `json:"rows,omitempty"`
+	// Target is the record a command node acts on when the layout computes
+	// it (a constant identifier, [Policy.Id("policy")].SetCap), in test
+	// mode: the UI test runner runs only the steps on that record there.
+	Target json.RawMessage `json:"target,omitempty"`
 }
 
 // Data is the response of GET /app/{app}/{screen}.
@@ -175,6 +179,13 @@ func (l *loader) node(n *reasonr.UINode) {
 		if ok && v.Kind == reasonr.KindBool && !v.Bool() {
 			l.state(n.ID).Hidden = true
 			return
+		}
+	}
+	if b := n.Bind; b != nil && b.Command && l.s.opts.Test && b.Target != nil && b.Target.From == reasonr.UIFromExpr && b.Target.Expr != nil {
+		if v, ok := l.expr(b.Target.Expr, nil); ok && l.err == nil && v.Kind == reasonr.KindID {
+			if js, err := l.q.codec.Append(nil, l.q.a, reasonr.Type{Kind: reasonr.KindID, Ref: v.Type}, v); err == nil {
+				l.state(n.ID).Target = js
+			}
 		}
 	}
 	if n.Bind != nil && !n.Bind.Command {
