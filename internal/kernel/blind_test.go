@@ -2,6 +2,8 @@ package kernel_test
 
 import (
 	"context"
+	"errors"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -118,5 +120,54 @@ func TestBlindWrites(t *testing.T) {
 	}
 	if vals[0].Int() != 641 || vals[1].Int() != 100+want+5 {
 		t.Errorf("rides %d sum %d, want 641 %d (the default 100 once)", vals[0].Int(), vals[1].Int(), 100+want+5)
+	}
+}
+
+// TestBlindOverflow: a blind write whose sum does not fit the field fails
+// with the overflow the command's own addition would raise, and the counter
+// keeps its value.
+func TestBlindOverflow(t *testing.T) {
+	m, err := reasonr.LoadFS(fstest.MapFS{"m.rr": {Data: []byte(counterModel)}}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mach, err := m.Build(reasonr.Options{Test: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ti := mach.Schema().Lookup("CityDay")
+	programs := kernel.NewPrograms()
+	programs.Set(tenant, mach)
+	store := memory.NewStore(programs)
+	k, err := kernel.New(kernel.Config{Programs: programs, Store: store, Timers: store, Clock: memory.NewClock(memory.DefaultNow)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := reasonr.Caller{Kind: reasonr.CallerUser, Roles: []string{"admin"}}
+	add := func(amount int64) error {
+		a := reasonr.NewArena()
+		res, err := k.Command(context.Background(), &kind.CommandRequest{Tenant: tenant, Call: reasonr.CommandCall{
+			Entity: ti.Ref, ID: a.ID(ti.Ref, a.String("austin-2026-12-02")), Command: ti.Method("Add").Ref,
+			Args: a.Record(0, reasonr.Int(amount)), Arena: a, Caller: admin}})
+		if err == nil && len(res.Errors) > 0 {
+			t.Fatalf("Add(%d): %v", amount, res.Errors)
+		}
+		return err
+	}
+	if err := add(7); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(math.MaxInt32); !errors.Is(err, reasonr.ErrOverflow) {
+		t.Fatalf("an overflowing blind write: %v, want the overflow", err)
+	}
+	a := reasonr.NewArena()
+	out, err := k.Query(context.Background(), &kind.QueryRequest{Tenant: tenant, Call: reasonr.QueryCall{
+		Type: ti.Ref, Query: ti.Method("Of").Ref, Args: a.Record(0, a.ID(ti.Ref, a.String("austin-2026-12-02"))), Arena: a, Caller: admin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Release()
+	if vals := out.Arena.Elems(out.Result); vals[0].Int() != 1 || vals[1].Int() != 107 {
+		t.Errorf("rides %d sum %d after the refused write, want 1 107", vals[0].Int(), vals[1].Int())
 	}
 }

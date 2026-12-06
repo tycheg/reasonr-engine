@@ -518,6 +518,11 @@ func increment(a *reasonr.Arena, r *row, codec *reasonr.RecordCodec, t reasonr.T
 			return reasonr.None, fmt.Errorf("memory: increment of field %d", f)
 		}
 		sum, ok := reasonr.Add(vals[f], add[f])
+		if !ok && vals[f].Kind == add[f].Kind {
+			// The sum does not fit the field: the overflow the command's own
+			// addition would raise without a blind write.
+			return reasonr.None, &reasonr.Fault{Op: "increment", Err: reasonr.ErrOverflow}
+		}
 		if !ok {
 			return reasonr.None, fmt.Errorf("memory: increment of field %d: %v and %v", f, vals[f].Kind, add[f].Kind)
 		}
