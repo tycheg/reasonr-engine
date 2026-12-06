@@ -191,7 +191,7 @@ func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Drive
 	for _, drv := range drivers {
 		for run, k := 0, 1; run < k; run, n = run+1, n+1 {
 			var d reasonr.Driver
-			release := func() {}
+			var release func()
 			if drv.New == nil {
 				// The test clock goes from the current time (RFC §27.5).
 				e := memory.New(mach, memory.Options{Now: time.Now().UTC(), CheckDeterminism: opts.CheckDeterminism, Backend: opts.Backend})
