@@ -253,7 +253,7 @@ func (c *checker) primitives(uses map[string][]reasonr.PrimitiveUse) {
 		if config.Type(in) != "http" {
 			continue
 		}
-		std, own, line, ok := c.bundle(i, in)
+		b, line, ok := c.bundle(i, in)
 		if !ok {
 			continue
 		}
@@ -261,7 +261,7 @@ func (c *checker) primitives(uses map[string][]reasonr.PrimitiveUse) {
 		seen := map[string]bool{}
 		for _, name := range names {
 			for _, p := range uses[name] {
-				if !own[p.Name] && !(std && p.Std) && !seen[p.Name] {
+				if !b.draws(p) && !seen[p.Name] {
 					seen[p.Name] = true
 					missing = append(missing, p.Name)
 				}
@@ -275,17 +275,45 @@ func (c *checker) primitives(uses map[string][]reasonr.PrimitiveUse) {
 	}
 }
 
+// runtimeBuild is what a web runtime build implements: the standard
+// catalog, its own primitives, and the apps with a catalog of their own
+// (app → its primitives), which draw nothing else.
+type runtimeBuild struct {
+	std  bool
+	own  map[string]bool
+	apps map[string]map[string]bool
+}
+
+// draws reports whether the build implements primitive p in every app that draws it.
+func (b runtimeBuild) draws(p reasonr.PrimitiveUse) bool {
+	shared := b.own[p.Name] || b.std && p.Std
+	if len(p.Apps) == 0 {
+		return shared
+	}
+	for _, app := range p.Apps {
+		if cat, ok := b.apps[app]; ok {
+			if !cat[p.Name] {
+				return false
+			}
+		} else if !shared {
+			return false
+		}
+	}
+	return true
+}
+
 // bundle reads the manifest of the ingress runtime build: whether it has
-// the standard catalog and own primitives. Without ui.dir — the built-in
-// build (the catalog).
-func (c *checker) bundle(i int, in *config.Node) (std bool, own map[string]bool, line int, ok bool) {
-	own = map[string]bool{}
+// the standard catalog, its own primitives and the apps' own catalogs.
+// Without ui.dir — the built-in build (the catalog).
+func (c *checker) bundle(i int, in *config.Node) (b runtimeBuild, line int, ok bool) {
+	b.own = map[string]bool{}
 	ui := in.Get("ui")
 	if ui != nil && ui.Get("proxy") != nil {
-		return false, nil, 0, false // a dev server: it checks the implementations
+		return b, 0, false // a dev server: it checks the implementations
 	}
 	if ui == nil || ui.Get("dir") == nil {
-		return true, own, in.Line, true
+		b.std = true
+		return b, in.Line, true
 	}
 	dir, _ := ui.String("dir", "")
 	line = ui.Get("dir").Line
@@ -294,20 +322,33 @@ func (c *checker) bundle(i int, in *config.Node) (std bool, own map[string]bool,
 		if _, statErr := os.Stat(filepath.Join(dir, "index.html")); statErr == nil {
 			c.add(NoPrimitive, "warning", line, "ingress[%d].ui.dir: no reasonr-ui.json — build the runtime with the @tycheg/reasonr-vite plugin to check the primitive implementations", i)
 		}
-		return false, nil, 0, false
+		return b, 0, false
 	}
 	var m struct {
 		Std        bool     `json:"std"`
 		Primitives []string `json:"primitives"`
+		Apps       map[string]struct {
+			Primitives []string `json:"primitives"`
+		} `json:"apps"`
 	}
 	if err := json.Unmarshal(data, &m); err != nil {
 		c.add(NoPrimitive, "warning", line, "ingress[%d].ui.dir: reasonr-ui.json: %v", i, err)
-		return false, nil, 0, false
+		return b, 0, false
 	}
+	b.std = m.Std
 	for _, p := range m.Primitives {
-		own[p] = true
+		b.own[p] = true
 	}
-	return m.Std, own, line, true
+	for app, cat := range m.Apps {
+		if b.apps == nil {
+			b.apps = map[string]map[string]bool{}
+		}
+		b.apps[app] = map[string]bool{}
+		for _, p := range cat.Primitives {
+			b.apps[app][p] = true
+		}
+	}
+	return b, line, true
 }
 
 // personal checks the personal data configuration (RFC §20): the KMS, the

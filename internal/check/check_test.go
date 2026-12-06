@@ -304,4 +304,15 @@ func TestCheckPrimitives(t *testing.T) {
 	if got := run(ingress); !strings.Contains(got, "Card") {
 		t.Errorf("without a directory: %s", got)
 	}
+	// An app with a catalog of its own draws only that catalog: the rider
+	// app's Card comes from it, its Map does not.
+	uses = map[string][]reasonr.PrimitiveUse{"base": {{Name: "Card", Std: true, Apps: []string{"Office", "Rider"}}, {Name: "Map", Apps: []string{"Rider"}}}}
+	write("reasonr-ui.json", `{"std": true, "primitives": ["Map"], "apps": {"Rider": {"primitives": ["Card"]}}}`)
+	if got := run(ingress); !strings.Contains(got, "Map") || strings.Contains(got, "Card") {
+		t.Errorf("the rider app's own catalog: %s", got)
+	}
+	write("reasonr-ui.json", `{"std": true, "primitives": [], "apps": {"Rider": {"primitives": ["Card", "Map"]}}}`)
+	if got := run(ingress); got != "" {
+		t.Errorf("the rider catalog has both: %s", got)
+	}
 }
