@@ -17,7 +17,7 @@ import (
 
 // EventsConsumer is the name of the outbox consumer that writes the event
 // store (Events): its cursor is the bus's read boundary.
-const EventsConsumer = "events"
+const EventsConsumer = kind.EventsConsumer
 
 // BusCursor is the bus cursor in the coordinator. The positions are the
 // same as the outbox's, so the cursor of the previous bus consumer

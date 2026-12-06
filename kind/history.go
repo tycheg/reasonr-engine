@@ -29,6 +29,10 @@ type EventLog interface {
 	Reached(ctx context.Context, tenant port.Tenant, after port.Position) (bool, error)
 }
 
+// EventsConsumer is the effect stream consumer that writes the event store:
+// its cursor is the position up to which the events are written.
+const EventsConsumer = "events"
+
 // ParseHistoryCursor parses a cursor of HistoryPage; "" is the newest end.
 func ParseHistoryCursor(s string) (port.HistoryCursor, error) {
 	if s == "" {
