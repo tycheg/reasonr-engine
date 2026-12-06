@@ -301,6 +301,33 @@ type AsyncProjections interface {
 	Capabilities() Capabilities
 }
 
+// ProjectionRow is an asynchronous projection row of a batch: a write, or a
+// deletion (Delete, by Row.ID), at the position Pos — the row's new
+// version.
+type ProjectionRow struct {
+	Pos    Position
+	Table  *Table
+	Key    string // the canonical JSON of the id: deletion marks are kept by it
+	Row    Row
+	Delete bool
+}
+
+// ProjectionBatch is a tenant's part of a batch of units of work: its rows
+// and its last position, recorded as applied.
+type ProjectionBatch struct {
+	Tenant   Tenant
+	Position Position
+	Rows     []ProjectionRow
+}
+
+// BatchProjections is an asynchronous projection store that applies the
+// rows of several units of work in one transaction (a batch of the effect
+// stream): a row is applied only if its position is greater than its
+// version and its deletion mark, as by Apply.
+type BatchProjections interface {
+	ApplyBatch(ctx context.Context, batch []ProjectionBatch) error
+}
+
 // EventRecord is an event in the event store.
 type EventRecord struct {
 	Tenant   Tenant

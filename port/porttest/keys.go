@@ -201,6 +201,45 @@ func RunProjections(t *testing.T, open Open) {
 	if r := load(t, ps, T1, People, "ann"); len(r.Subjects) != 0 || !bytes.Contains(r.State, []byte("forgotten")) {
 		t.Fatalf("a forgotten row: %+v", r)
 	}
+	runBatchProjections(t, ps, w)
+}
+
+// runBatchProjections checks port.BatchProjections (if the store has it):
+// the rows of several tenants in one batch, each at its position, by the
+// rules of Apply, and each tenant's position recorded.
+func runBatchProjections(t *testing.T, ps port.AsyncProjections, w func(id string, sum int64) port.RowWrite) {
+	bp, ok := ps.(port.BatchProjections)
+	if !ok {
+		return
+	}
+	row := func(pos port.Position, id string, sum int64) port.ProjectionRow {
+		r := w(id, sum)
+		return port.ProjectionRow{Pos: pos, Table: r.Table, Key: r.Key, Row: r.Row}
+	}
+	gone := port.ProjectionRow{Pos: 11, Table: Totals, Key: `"bob"`, Row: port.Row{ID: "bob"}, Delete: true}
+	must(t, bp.ApplyBatch(ctx(t), []port.ProjectionBatch{
+		{Tenant: T1, Position: 12, Rows: []port.ProjectionRow{row(10, "ann", 10), gone, row(12, "cid", 12), row(1, "dan", 1)}},
+		{Tenant: T2, Position: 9, Rows: []port.ProjectionRow{row(9, "ann", 9)}},
+	}))
+	if r := load(t, ps, T1, Totals, "ann"); r.Version != 10 || !sameJSON(r.State, state("sum", 10)) {
+		t.Fatalf("a batch row is written with the version of its position: %+v", r)
+	}
+	if _, ok, err := ps.Load(ctx(t), T1, Totals, "bob"); ok || err != nil {
+		t.Fatalf("a batch deletes a row: %v %v", ok, err)
+	}
+	if r := load(t, ps, T2, Totals, "ann"); r.Version != 9 {
+		t.Fatalf("a batch writes each tenant's rows: %+v", r)
+	}
+	if pos, _ := ps.Applied(ctx(t), T1); pos != 12 {
+		t.Fatalf("a batch records the tenant's position: %d", pos)
+	}
+	if pos, _ := ps.Applied(ctx(t), T2); pos != 9 {
+		t.Fatalf("a batch records each tenant's position: %d", pos)
+	}
+	must(t, bp.ApplyBatch(ctx(t), []port.ProjectionBatch{{Tenant: T1, Position: 13, Rows: []port.ProjectionRow{row(8, "ann", 8)}}}))
+	if r := load(t, ps, T1, Totals, "ann"); r.Version != 10 {
+		t.Fatalf("an older batch row changes nothing: %+v", r)
+	}
 }
 
 // RunCoordinator checks port.Coordinator: cursors, leases, dead letters.

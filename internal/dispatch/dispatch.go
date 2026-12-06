@@ -38,7 +38,7 @@ type Consumer interface {
 }
 
 // BatchConsumer is a consumer that delivers a batch of units of work in one
-// operation (the event store): the cursor moves once per batch. If a batch
+// operation (the event store, projections): the cursor moves once per batch. If a batch
 // is not delivered, the dispatcher delivers its units one by one through
 // Deliver — with retries and dead letters.
 type BatchConsumer interface {

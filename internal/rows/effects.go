@@ -171,6 +171,67 @@ func (s *Store) Apply(ctx context.Context, tenant port.Tenant, pos port.Position
 	return ap.Apply(ctx, tenant, pos, rec.Writes, rec.Deletes, refs, tables, s.forgetRewriter(refs))
 }
 
+var _ kind.ProjectionBatcher = (*Store)(nil)
+
+// ApplyBatch applies the projection operations of several units of work
+// (kind.ProjectionBatcher): in one transaction when the database can
+// (port.BatchProjections) — a row several units write is written once,
+// with the last, and each tenant's last position is recorded — else unit
+// by unit.
+func (s *Store) ApplyBatch(ctx context.Context, units []kind.ProjectionUnit) error {
+	bp, ok := s.db.(port.BatchProjections)
+	if !ok {
+		for _, u := range units {
+			if err := s.Apply(ctx, u.Tenant, u.Position, u.Arena, u.Ops, u.Keys, kind.Forget{}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	type rowKey struct {
+		tenant     port.Tenant
+		table, key string
+	}
+	var batch []port.ProjectionBatch
+	parts := map[port.Tenant]int{}
+	rows := map[rowKey]int{} // the row's place in its tenant's part
+	for _, u := range units {
+		m, err := s.model(u.Tenant)
+		if err != nil {
+			return err
+		}
+		a, ops, _ := storekit.Own(u.Arena, u.Ops, nil)
+		rec := &port.UnitRecord{}
+		if err := m.projectionRows(ctx, s.ring.Resealer(u.Tenant, u.Keys), a, ops, rec, nil); err != nil {
+			return err
+		}
+		i, ok := parts[u.Tenant]
+		if !ok {
+			i = len(batch)
+			parts[u.Tenant] = i
+			batch = append(batch, port.ProjectionBatch{Tenant: u.Tenant})
+		}
+		b := &batch[i]
+		b.Position = max(b.Position, u.Position)
+		put := func(r port.ProjectionRow) {
+			k := rowKey{u.Tenant, r.Table.Type, r.Key}
+			if j, ok := rows[k]; ok {
+				b.Rows[j] = r
+				return
+			}
+			rows[k] = len(b.Rows)
+			b.Rows = append(b.Rows, r)
+		}
+		for _, w := range rec.Writes {
+			put(port.ProjectionRow{Pos: u.Position, Table: w.Table, Key: w.Key, Row: w.Row})
+		}
+		for _, d := range rec.Deletes {
+			put(port.ProjectionRow{Pos: u.Position, Table: d.Table, Key: d.Key, Row: port.Row{ID: d.ID}, Delete: true})
+		}
+	}
+	return bp.ApplyBatch(ctx, batch)
+}
+
 // Applied returns the last applied position (port.ProjectionStore).
 func (s *Store) Applied(ctx context.Context, tenant port.Tenant) (port.Position, error) {
 	ap, ok := s.db.(port.AsyncProjections)

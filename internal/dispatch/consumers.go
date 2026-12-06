@@ -49,6 +49,44 @@ func (p *Projections) Deliver(ctx context.Context, u *kind.CommittedUnit, _ int,
 	return p.Store.Apply(ctx, u.Tenant, u.Position, u.Arena, ops, u.Keys, forget)
 }
 
+var _ BatchConsumer = (*Projections)(nil)
+
+// errBatchForget: a unit of the batch forgets subjects — the units go one
+// by one, so the erasure keeps its place among the writes.
+var errBatchForget = errors.New("dispatch: a unit of the batch forgets subjects")
+
+// DeliverBatch applies the units' operations at once when the store can
+// (kind.ProjectionBatcher): a hot row is written once per batch, not per
+// unit.
+func (p *Projections) DeliverBatch(ctx context.Context, units []kind.CommittedUnit) error {
+	pb, ok := p.Store.(kind.ProjectionBatcher)
+	if !ok {
+		return errors.ErrUnsupported
+	}
+	batch := make([]kind.ProjectionUnit, 0, len(units))
+	for i := range units {
+		u := &units[i]
+		if len(u.Forget) > 0 {
+			return errBatchForget
+		}
+		s, err := p.Catalog.Schema(u.Tenant)
+		if deleted(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var ops []reasonr.ProjectionOp
+		for _, op := range u.Projections {
+			if ti := s.Type(op.Projection); ti != nil && p.Names[ti.Name] {
+				ops = append(ops, op)
+			}
+		}
+		batch = append(batch, kind.ProjectionUnit{Tenant: u.Tenant, Position: u.Position, Arena: u.Arena, Ops: ops, Keys: u.Keys})
+	}
+	return pb.ApplyBatch(ctx, batch)
+}
+
 // deleted reports that the tenant of a unit of work is deleted (an
 // ephemeral test tenant whose units the stream had not reached): there is
 // nothing to deliver, and the stream goes on for the other tenants.

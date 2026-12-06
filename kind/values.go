@@ -169,6 +169,22 @@ type EntityState struct {
 // ProjectionStore is a store of projections written asynchronously, from
 // the effect stream: OpenSearch, ClickHouse, a separate PostgreSQL. Queries
 // read it through Reader.
+// ProjectionUnit is a unit of work as a projection store applies it.
+type ProjectionUnit struct {
+	Tenant   port.Tenant
+	Position port.Position
+	Arena    *reasonr.Arena
+	Ops      []reasonr.ProjectionOp
+	Keys     []port.KeyVersion
+}
+
+// ProjectionBatcher is a projection store that applies several units of
+// work (without forgets) at once: a row written by several of them is
+// written once, with the last; each tenant's last position is recorded.
+type ProjectionBatcher interface {
+	ApplyBatch(ctx context.Context, units []ProjectionUnit) error
+}
+
 type ProjectionStore interface {
 	Reader
 	// Apply applies the operations of the unit of work at position pos,
