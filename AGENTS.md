@@ -76,6 +76,7 @@ The model is available to agents over MCP (RFC §31.3.2): `POST /mcp` in test mo
 - If a step has several places, the test runs k times; failures from the second run on carry `run`.
 - A `ui` failure means the place is hidden by `visible:`, the caller does not have it, or the row was not found. A `when` step from which the test expects errors passes when the place is hidden: the UI rightly did not allow the action.
 - A step error the server returned but the UI did not show with the label `error:<name>` is a driver fault (code 2).
+- A query a picker runs (an `EntityPicker`'s search) goes through a form or a filter that has the picker: the driver opens its sheet, fills the inputs the search reads, types the text into the picker and reads the answer. When no place of the caller reaches it (the input is on a record's screen the step does not name, or on a desk the caller does not see), and for a query no app shows to anyone, the step runs through the API, as a `given` step does.
 - `--coverage ui` prints the places without steps: add a test that goes through the place.
 - `--place <place>` runs the steps of that method only through that place.
 - `--artifacts <dir>` saves screenshots of failures, `-v` prints the steps.
