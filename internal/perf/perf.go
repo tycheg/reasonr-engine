@@ -145,10 +145,16 @@ func Prepare(ctx context.Context, mach *reasonr.Model, test string, opts Options
 	if opts.MaxInFlight <= 0 {
 		opts.MaxInFlight = 10_000
 	}
-	tr := &http.Transport{MaxIdleConns: opts.MaxInFlight, MaxIdleConnsPerHost: opts.MaxInFlight, IdleConnTimeout: time.Minute}
+	// At most maxConns connections: a burst of paths waits for a free one
+	// (the wait is in the latency) rather than opening new ones — closed
+	// connections linger in TIME_WAIT and exhaust the loopback's ports.
+	tr := &http.Transport{MaxIdleConns: maxConns, MaxIdleConnsPerHost: maxConns, MaxConnsPerHost: maxConns, IdleConnTimeout: time.Minute}
 	return &Runner{mach: mach, test: test, opts: opts, tenant: d.Tenant(), given: given,
 		client: &http.Client{Transport: tr, Timeout: 30 * time.Second}}, nil
 }
+
+// maxConns is the generator's connections to the server.
+const maxConns = 1024
 
 func cmpOr(a, b string) string {
 	if a != "" {
