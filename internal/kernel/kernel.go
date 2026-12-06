@@ -53,8 +53,11 @@ type Config struct {
 	// DefaultRetries.
 	Retries int
 	// ConsistencyWait is how long a query with After waits for asynchronous
-	// projections; 0 — DefaultConsistencyWait.
+	// projections and the event store; 0 — DefaultConsistencyWait.
 	ConsistencyWait time.Duration
+	// Events is the event store histories are read from; nil — the main
+	// store keeps them (kind.History).
+	Events kind.EventLog
 	// IdempotencyTTL is how long a response by key is kept; 0 —
 	// DefaultIdempotencyTTL.
 	IdempotencyTTL time.Duration
@@ -301,7 +304,7 @@ func (k *Kernel) Query(ctx context.Context, req *kind.QueryRequest) (*reasonr.Qu
 		out.SetErrors([]reasonr.BusinessError{{Name: "forbidden", Args: out.Arena.Record(0)}})
 		return out, nil
 	}
-	var e reasonr.Env = &env{k: k, tenant: req.Tenant, schema: interp.Schema()}
+	var e reasonr.Env = &env{k: k, tenant: req.Tenant, schema: interp.Schema(), after: req.After}
 	if s := k.newScopes(interp, req.Tenant, e, actingFor(interp.Schema(), call.Caller, call.Type, call.Query), call.Arena, call.Now); s != nil {
 		e = &scopedEnv{Env: e, s: s}
 	}
@@ -345,6 +348,29 @@ func (k *Kernel) await(ctx context.Context, tenant port.Tenant, s *reasonr.Schem
 		}
 	}
 	return nil
+}
+
+// awaitEvents waits until the event store has the events of the position
+// after; if not within ConsistencyWait — port.ErrNotReady.
+func (k *Kernel) awaitEvents(ctx context.Context, tenant port.Tenant, after port.Position) error {
+	if after == 0 {
+		return nil
+	}
+	deadline := time.Now().Add(k.cfg.ConsistencyWait)
+	for {
+		ok, err := k.cfg.Events.Reached(ctx, tenant, after)
+		if err != nil || ok {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: the events of %d are not written", port.ErrNotReady, after)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
 
 // placement returns the asynchronous projection stores of the model by
@@ -416,6 +442,7 @@ type env struct {
 	schema *reasonr.Schema
 	ids    *idLog
 	blind  *blindTarget // a blind write's entity, not loaded (plan 0032); nil — none
+	after  port.Position // the query's After: histories wait for the event store to reach it
 }
 
 func (e *env) reader(t reasonr.TypeRef) kind.Reader {
@@ -444,8 +471,15 @@ func (e *env) ExternalQuery(ctx context.Context, a *reasonr.Arena, system reason
 	return e.k.cfg.External.ExternalQuery(ctx, e.tenant, e.schema, a, system, query, args)
 }
 
-// History reads an entity's event history from the store (compiler plan 0028).
+// History reads an entity's event history (compiler plan 0028): from the
+// event store once it has the query's After, or from the main store.
 func (e *env) History(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error) {
+	if ev := e.k.cfg.Events; ev != nil {
+		if err := e.k.awaitEvents(ctx, e.tenant, e.after); err != nil {
+			return nil, "", err
+		}
+		return ev.History(ctx, e.tenant, a, t, id, size, cursor)
+	}
 	h, ok := e.k.cfg.Store.(kind.History)
 	if !ok {
 		return nil, "", errors.New("history: the store keeps no event history")

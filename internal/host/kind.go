@@ -42,7 +42,7 @@ func (h *hostOf) Config() *kind.Config { return PortConfig(h.cfg) }
 // PortConfig is the part of engine.yaml an engine kind reads (port.Config).
 func PortConfig(c *config.Config) *kind.Config {
 	return &kind.Config{Engine: c.Engine, Settings: c.Settings, Stores: c.Stores, State: c.State, Bus: c.Bus, Contexts: c.Contexts,
-		Tenants: c.Tenants, Limits: kind.Limits(c.Limits), Projections: c.Projections}
+		Tenants: c.Tenants, Limits: kind.Limits(c.Limits), Projections: c.Projections, Events: c.Events}
 }
 func (h *hostOf) Settings() *port.Node                   { return h.cfg.Settings }
 func (h *hostOf) Test() bool                             { return h.opts.Test }
@@ -80,7 +80,8 @@ func (h *hostOf) KernelConfig() kind.KernelConfig {
 	kc := h.kc
 	return kind.KernelConfig{Programs: kc.Programs, Store: kc.Store, Async: kc.Async, Timers: kc.Timers, Hub: kc.Hub, Clock: kc.Clock,
 		UUID: kc.UUID, Retries: kc.Retries, ConsistencyWait: kc.ConsistencyWait, IdempotencyTTL: kc.IdempotencyTTL, Contexts: kc.Contexts,
-		OnRequests: kc.OnRequests, Notify: kc.Notify, Logger: kc.Logger, Metrics: kc.Metrics, Features: kc.Features, External: kc.External, Files: kc.Files}
+		OnRequests: kc.OnRequests, Notify: kc.Notify, Logger: kc.Logger, Metrics: kc.Metrics, Features: kc.Features, External: kc.External, Files: kc.Files,
+		Events: kc.Events}
 }
 
 func (h *hostOf) NewKernel(c kind.KernelConfig) (kind.Kernel, error) { return NewKernel(c) }
@@ -89,7 +90,8 @@ func (h *hostOf) NewKernel(c kind.KernelConfig) (kind.Kernel, error) { return Ne
 func NewKernel(c kind.KernelConfig) (kind.Kernel, error) {
 	return kernel.New(kernel.Config{Programs: c.Programs, Store: c.Store, Async: c.Async, Timers: c.Timers, Hub: c.Hub, Clock: c.Clock, External: c.External, Files: c.Files,
 		UUID: c.UUID, Retries: c.Retries, ConsistencyWait: c.ConsistencyWait, IdempotencyTTL: c.IdempotencyTTL, Contexts: c.Contexts,
-		OnRequests: c.OnRequests, Notify: c.Notify, Logger: c.Logger, Metrics: c.Metrics, Features: c.Features, Changes: c.Changes})
+		OnRequests: c.OnRequests, Notify: c.Notify, Logger: c.Logger, Metrics: c.Metrics, Features: c.Features, Changes: c.Changes,
+		Events: c.Events})
 }
 
 func (h *hostOf) NewMemoryStore(catalog kind.Catalog, o kind.MemoryOptions) kind.MemoryStore {

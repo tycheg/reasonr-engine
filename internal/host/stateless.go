@@ -355,6 +355,9 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 	if e.Requests != nil {
 		kc.External = newExternals(e.Requests.Default, e.Requests.Systems)
 	}
+	if h, ok := stores[cfg.Events].(kind.History); ok && cfg.Events != "" {
+		kc.Events = eventLog{store: h, coord: e.coordinator()}
+	}
 	if e.Notifier != nil {
 		kc.Notify = e.Notifier.Notify
 	}
@@ -623,6 +626,22 @@ func (e *Engine) Run(ctx context.Context, roles []string) error {
 		}
 	}
 	return first
+}
+
+// eventLog is the event store (events:) histories are read from: its events
+// are written by the effect stream, up to the cursor of its consumer.
+type eventLog struct {
+	store kind.History
+	coord port.Coordinator
+}
+
+func (l eventLog) History(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error) {
+	return l.store.History(ctx, tenant, a, t, id, size, cursor)
+}
+
+func (l eventLog) Reached(ctx context.Context, _ port.Tenant, after port.Position) (bool, error) {
+	pos, err := l.coord.Cursor(ctx, dispatch.EventsConsumer)
+	return pos >= after, err
 }
 
 // coordinator is the coordinator of the main store's effect stream and the

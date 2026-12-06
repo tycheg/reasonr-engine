@@ -40,6 +40,8 @@ type Config struct {
 	// Projections are the stores of the projections (projections:): by the
 	// full or short name, "default" for the rest.
 	Projections map[string]string
+	// Events is the event store (events:); "" — events are not stored.
+	Events string
 }
 
 // Limits are the kernel limits (limits: in engine.yaml).
@@ -254,6 +256,9 @@ type KernelConfig struct {
 	// caches callers' grants and scope filters (compiler plan 0029); nil —
 	// they are computed per call.
 	Changes port.ChangeFeed
+	// Events is the event store histories are read from; nil — the main
+	// store keeps them (kind.History).
+	Events EventLog
 }
 
 // ExternalQuerier answers the external queries of a model (compiler plan

@@ -19,6 +19,16 @@ type History interface {
 	History(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, size int, cursor string) ([]reasonr.HistoryEntry, string, error)
 }
 
+// EventLog is the event store (events:) the kernel reads entity histories
+// from: the effect stream writes a unit's events there after its commit,
+// and Reached reports whether the events of every unit up to the position
+// after are written, so a query with After waits for it — the caller sees
+// its own events.
+type EventLog interface {
+	History
+	Reached(ctx context.Context, tenant port.Tenant, after port.Position) (bool, error)
+}
+
 // ParseHistoryCursor parses a cursor of HistoryPage; "" is the newest end.
 func ParseHistoryCursor(s string) (port.HistoryCursor, error) {
 	if s == "" {
