@@ -413,6 +413,7 @@ func (d *HTTPDriver) captured(ctx context.Context, st *reasonr.Step) error {
 		return nil
 	}
 	var res struct {
+		After         string
 		Notifications []json.RawMessage
 		Requests      []struct {
 			System, Request string
@@ -427,6 +428,12 @@ func (d *HTTPDriver) captured(ctx context.Context, st *reasonr.Step) error {
 	path := fmt.Sprintf("/_test/%s/captured?notifications=%d&requests=%d&fakeErrors=%d&after=%s", d.tenant, d.notes, d.reqs, d.fakes, d.after)
 	if err := d.call(ctx, "GET", path, "", nil, http.StatusOK, &res); err != nil {
 		return err
+	}
+	// The positions of fake cascades and timers: the next query sees them.
+	if a, err := strconv.ParseUint(res.After, 10, 64); err == nil {
+		if cur, _ := strconv.ParseUint(d.after, 10, 64); a > cur {
+			d.after = res.After
+		}
 	}
 	d.notes += len(res.Notifications)
 	d.reqs += len(res.Requests)

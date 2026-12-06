@@ -6,7 +6,7 @@
 //	POST   /_test/tenants                    {"extension": "acme", "now": "2026-01-01T00:00:00Z"} → {"tenant": "…"} — without extension — the base model, without now — the current time
 //	DELETE /_test/tenants/{tenant}
 //	POST   /_test/{tenant}/clock             {"advance": "90s"} → {"errors": [ … ]} — timers fire synchronously; "-720h" — the clock goes back
-//	GET    /_test/{tenant}/captured?notifications=N&requests=M — notifications and external requests after N and M
+//	GET    /_test/{tenant}/captured?notifications=N&requests=M — notifications and external requests after N and M, and the last position (after) of its cascades
 //	POST   /_test/{tenant}/ids/{Type}        → {"id": …} — the next sequence number
 //	POST   /_test/{tenant}/fakes/{System}/{Command} {arguments} → {"errors": [ … ]} — a fake command (RFC §18.1)
 //
@@ -561,7 +561,11 @@ func (api *API) captured(w http.ResponseWriter, r *http.Request) {
 	if fromF < len(e.fakeErrs) {
 		fakeErrs = e.fakeErrs[fromF:]
 	}
-	reply(w, map[string]any{"notifications": notes, "requests": reqs, "fakeErrors": fakeErrs})
+	// after is the last position of the tenant's commands, fake cascades and
+	// timers so far: the client's next query waits for it, so it sees what
+	// a cascade wrote, as it sees its own command.
+	reply(w, map[string]any{"notifications": notes, "requests": reqs, "fakeErrors": fakeErrs,
+		"after": strconv.FormatUint(uint64(e.need), 10)})
 }
 
 // EncodeNotification is a notification {"name", "type", "args", "to": {"type", "id"}}.
