@@ -1,0 +1,11 @@
+let c = Counter.Id("c")
+
+test "A counter adds"
+  when
+    [c].Add(by: 2).as(admin)
+
+test "A zero is not added"
+  when
+    [c].Add(by: 0).as(admin)
+  then
+    error(notPositive())

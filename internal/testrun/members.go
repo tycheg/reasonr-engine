@@ -101,6 +101,14 @@ func (m *members) uncovered(s *reasonr.Schema) []string {
 				kind, covered = "event", m.raised[key]
 			case reasonr.MethodError:
 				kind, covered = "error", m.touched[key]
+				if mi.Invariant {
+					// It guards an invariant: no test can reach it, and one
+					// that does shows the invariant does not hold.
+					if covered {
+						items = append(items, &item{kind: "invariant", name: key})
+					}
+					continue
+				}
 			default:
 				continue
 			}
@@ -132,6 +140,8 @@ func (m *members) uncovered(s *reasonr.Schema) []string {
 			out = append(out, "event "+name+": no test raises it")
 		case "error":
 			out = append(out, "error "+name+": no test expects it")
+		case "invariant":
+			out = append(out, "error "+name+": @invariant, but a test gets it")
 		default:
 			out = append(out, it.kind+" "+name+": no test calls it")
 		}

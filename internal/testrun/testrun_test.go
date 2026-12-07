@@ -140,3 +140,17 @@ func TestModelCoverage(t *testing.T) {
 		t.Errorf("a query only Look calls is not listed: %v", rep.UncoveredMembers)
 	}
 }
+
+// TestInvariantCoverage: an @invariant error asks no test for it; one a
+// test does get is listed, since its mark is wrong.
+func TestInvariantCoverage(t *testing.T) {
+	m := load(t, testmodels.Dir("invariants"), "")
+	rep, err := Run(context.Background(), m, Options{Coverage: Coverage{Model: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"error Counter.notPositive: @invariant, but a test gets it"}
+	if !slices.Equal(rep.UncoveredMembers, want) {
+		t.Errorf("uncovered %v, expected %v", rep.UncoveredMembers, want)
+	}
+}

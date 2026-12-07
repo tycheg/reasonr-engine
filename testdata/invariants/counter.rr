@@ -1,0 +1,28 @@
+# Errors that guard invariants (@invariant): the coverage of the model asks
+# no test for them, and lists one a test does get.
+
+role admin
+
+aggregate Counter
+  id string
+  count int
+
+  command(admin) Add(by int)
+    if by <= 0
+      notPositive()
+      return
+    if count + by < count
+      wrapped()
+      return
+    added(by: by)
+
+  event added(by int)
+    count = count + by
+
+  ## The count only grows: adding a positive number never makes it smaller
+  @invariant
+  error wrapped
+
+  ## Wrongly marked: a zero is easy to add
+  @invariant
+  error notPositive
