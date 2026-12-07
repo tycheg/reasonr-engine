@@ -22,6 +22,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/codecs"
 	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/internal/testhold"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -63,6 +64,9 @@ type Options struct {
 	// header (RFC §27.5): every tenant in test mode, otherwise the demo
 	// tenants; nil — none.
 	TimeOffset func(port.Tenant) bool
+	// Holds stop a command with the Reasonr-Test-Hold header after its
+	// prepare (test mode, RFC §27.1); nil — the header is refused.
+	Holds *testhold.Registry
 	// Handlers are handlers that need an executor: built at startup (the
 	// app API /app/, adapters/http/appapi). The key is the path pattern.
 	Handlers map[string]func(x kind.Executor, deps ports.EdgeDeps) http.Handler
@@ -247,6 +251,17 @@ func (s *Server) route(name string, h func(http.ResponseWriter, *http.Request, *
 				return
 			}
 			r = r.WithContext(port.WithOffset(r.Context(), d))
+		}
+		if name := r.Header.Get(testhold.Header); name != "" {
+			// A test holds the command after its prepare (RFC §27.1, meanwhile).
+			if s.opts.Holds == nil {
+				http.Error(w, testhold.Header+": commands are held only in test mode", http.StatusBadRequest)
+				return
+			}
+			after, done := s.opts.Holds.Hook(name)
+			defer done()
+			ctx := r.Context()
+			r = r.WithContext(kind.WithAfterPrepare(ctx, func() { after(ctx) }))
 		}
 		h(&statusWriter{ResponseWriter: w, c: c}, r, c)
 		if c.status == 0 {

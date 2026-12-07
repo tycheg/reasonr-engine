@@ -1,0 +1,24 @@
+let spring = Code.Id("SPRING")
+
+test "The last use of a code goes to one order"
+  let o1 = new Order.Id
+  let o2 = new Order.Id
+  given
+    [spring].Open(codeLimit: 1).as(clerk)
+  when
+    [o2].Place(withCode: spring).as(clerk)
+    meanwhile
+      [o1].Place(withCode: spring).as(clerk)
+  then
+    error(usedUp())
+
+test "Without meanwhile the order sees no uses left"
+  let o1 = new Order.Id
+  let o2 = new Order.Id
+  given
+    [spring].Open(codeLimit: 1).as(clerk)
+    [o1].Place(withCode: spring).as(clerk)
+  when
+    [o2].Place(withCode: spring).as(clerk)
+  then
+    error(noUses())

@@ -168,6 +168,7 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 	}
 	// The scenario clock offset — in test mode and for demo tenants (RFC §27.5).
 	opts.TimeOffset = func(t port.Tenant) bool { return d.Test || d.Demo[string(t)] }
+	opts.Holds = d.Holds
 	// The MCP server at /mcp (RFC §31.3.2): by ingress.mcp, always in test mode.
 	if opts.MCP, err = n.Bool("mcp", d.Test); err != nil {
 		return nil, err

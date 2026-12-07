@@ -10,7 +10,6 @@ package registry
 import (
 	"context"
 	"fmt"
-	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,8 +17,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"github.com/tycheg/reasonr-engine/internal/kindreg"
 	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/internal/testhold"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 	plugin "github.com/tycheg/reasonr-engine/port/registry"
@@ -51,6 +52,10 @@ type Deps struct {
 	State any
 	// TestAPI is the /_test/* handler of test mode; nil — not test mode.
 	TestAPI http.Handler
+	// Holds stop test commands after their prepare (RFC §27.1, meanwhile):
+	// the transport hooks a command with the Reasonr-Test-Hold header; nil
+	// — not test mode.
+	Holds *testhold.Registry
 	// KMS is the personal data master key (crypto.kms; memory in --test
 	// without crypto); nil — not set: the store refuses on the first write
 	// of personal data.

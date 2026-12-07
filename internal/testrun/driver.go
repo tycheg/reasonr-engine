@@ -2,6 +2,7 @@ package testrun
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
@@ -77,6 +78,57 @@ func (d *memoryDriver) Command(ctx context.Context, call reasonr.CommandCall) (*
 	st := d.step()
 	d.addErrors(st, out.Arena, out.Errors)
 	d.deliveries(st)
+	return st, nil
+}
+
+// Hold runs a command up to the end of its prepare and stops it there
+// (reasonr.HoldDriver): the test's meanwhile steps run while it waits, then
+// Release lets its unit of work run. The command runs on a copy of its
+// arguments, apart from the test's arena.
+func (d *memoryDriver) Hold(ctx context.Context, call reasonr.CommandCall) (reasonr.Held, error) {
+	a := reasonr.GetArena()
+	call.ID = a.Copy(call.Arena, call.ID)
+	call.Args = a.Copy(call.Arena, call.Args.Value()).Record()
+	call.Caller.Subject = a.Copy(call.Arena, call.Caller.Subject)
+	call.Arena = a
+	h := &memoryHeld{d: d, a: a, prepared: make(chan struct{}), release: make(chan struct{}), done: make(chan struct{})}
+	var once sync.Once
+	hold := kind.WithAfterPrepare(ctx, func() {
+		once.Do(func() { close(h.prepared) })
+		<-h.release
+	})
+	go func() {
+		h.out, h.err = d.e.Execute(hold, call)
+		close(h.done)
+	}()
+	select {
+	case <-h.prepared:
+	case <-h.done: // its prepare raised errors: it has finished
+	}
+	return h, nil
+}
+
+// memoryHeld is a command the memory driver holds after its prepare.
+type memoryHeld struct {
+	d                       *memoryDriver
+	a                       *reasonr.Arena
+	prepared, release, done chan struct{}
+	out                     *kind.CommandResult
+	err                     error
+}
+
+// Release lets the command run its unit of work and gives its outcome.
+func (h *memoryHeld) Release(ctx context.Context) (*reasonr.Step, error) {
+	close(h.release)
+	<-h.done
+	defer reasonr.PutArena(h.a)
+	if h.err != nil {
+		return nil, h.err
+	}
+	defer h.out.Release()
+	st := h.d.step()
+	h.d.addErrors(st, h.out.Arena, h.out.Errors)
+	h.d.deliveries(st)
 	return st, nil
 }
 

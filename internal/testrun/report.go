@@ -105,9 +105,14 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 			fmt.Fprintf(&b, "=== RUN   %s\n", t.Name)
 			for _, st := range t.Steps {
 				// A step with a title reads as people say it, its code below.
-				if st.Says != "" {
+				switch {
+				case st.Meanwhile && st.Says != "":
+					fmt.Fprintf(&b, "    meanwhile %s\n          %s\n", st.Says, st.Text)
+				case st.Meanwhile:
+					fmt.Fprintf(&b, "    meanwhile %s\n", st.Text)
+				case st.Says != "":
 					fmt.Fprintf(&b, "    %-5s %s\n          %s\n", st.Section, st.Says, st.Text)
-				} else {
+				default:
 					fmt.Fprintf(&b, "    %-5s %s\n", st.Section, st.Text)
 				}
 				for i, e := range st.Errors {
@@ -255,8 +260,12 @@ func WriteJSON(w io.Writer, reps []*Report, verbose bool) error {
 			}
 			if verbose {
 				for _, st := range t.Steps {
+					section := st.Section.String()
+					if st.Meanwhile {
+						section = "meanwhile"
+					}
 					jt.Steps = append(jt.Steps, jsonStep{
-						Section: st.Section.String(), Text: st.Text, Says: st.Says, Errors: st.Errors, ErrorSays: says(st.ErrorSays),
+						Section: section, Text: st.Text, Says: st.Says, Errors: st.Errors, ErrorSays: says(st.ErrorSays),
 						Notifications: st.Notifications, Requests: st.Requests,
 					})
 				}

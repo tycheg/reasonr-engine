@@ -36,6 +36,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/features"
 	"github.com/tycheg/reasonr-engine/internal/kernel"
 	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/internal/testhold"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -154,6 +155,9 @@ type API struct {
 	// Demo holds the tenants with demo: true (RFC §27.5): the scenario
 	// clock by the Reasonr-Time-Offset header.
 	Demo map[string]bool
+	// Holds are the commands held after their prepare (RFC §27.1,
+	// meanwhile): the test waits for one and releases it here.
+	Holds *testhold.Registry
 
 	mu      sync.Mutex
 	tenants map[port.Tenant]*ephemeral
@@ -197,6 +201,8 @@ func (api *API) Handler() http.Handler {
 	mux.HandleFunc("GET /_test/features", api.features)
 	mux.HandleFunc("POST /_test/features", api.changeFeature)
 	mux.HandleFunc("GET /_test/features/log", api.featureLog)
+	mux.HandleFunc("GET /_test/{tenant}/holds/{name}", api.waitHold)
+	mux.HandleFunc("POST /_test/{tenant}/holds/{name}/release", api.releaseHold)
 	return mux
 }
 
@@ -616,4 +622,33 @@ func (h *Hub) Changes(ctx context.Context) (<-chan port.ChangeBatch, error) {
 		return nil, errors.New("testapi: the hub has no change feed")
 	}
 	return f.Changes(ctx)
+}
+
+// waitHold waits until the command held by name is prepared, or has
+// finished without getting there (RFC §27.1, meanwhile):
+// GET /_test/{tenant}/holds/{name} → {"state": "prepared" | "done"}.
+func (api *API) waitHold(w http.ResponseWriter, r *http.Request) {
+	if api.Holds == nil {
+		fail(w, http.StatusNotFound, "this server holds no commands")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	state, err := api.Holds.Wait(ctx, r.PathValue("name"))
+	if err != nil {
+		fail(w, http.StatusGatewayTimeout, "hold %s: the command did not come: %v", r.PathValue("name"), err)
+		return
+	}
+	reply(w, map[string]string{"state": state})
+}
+
+// releaseHold lets the held command run its unit of work:
+// POST /_test/{tenant}/holds/{name}/release.
+func (api *API) releaseHold(w http.ResponseWriter, r *http.Request) {
+	if api.Holds == nil {
+		fail(w, http.StatusNotFound, "this server holds no commands")
+		return
+	}
+	api.Holds.Release(r.PathValue("name"))
+	reply(w, map[string]string{})
 }

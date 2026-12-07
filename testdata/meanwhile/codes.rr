@@ -1,0 +1,54 @@
+# A race made deterministic (RFC §27.1, meanwhile): an order checks a
+# promo code in its prepare and takes a use in its unit of work; another
+# order takes the last use between the two.
+
+role clerk
+
+value CodeState
+  uses int
+  limit int
+
+aggregate Code
+  id string
+  uses int
+  limit int
+
+  command(clerk) Open(codeLimit int)
+    opened(codeLimit: codeLimit)
+
+  query stateOf(codeId Code.Id) CodeState
+    let c = [codeId]
+    return CodeState(uses: c?.uses ?? 0, limit: c?.limit ?? 0)
+
+  command take()
+    if uses >= limit
+      usedUp()
+      return
+    taken()
+
+  event opened(codeLimit int)
+    limit = codeLimit
+
+  event taken()
+    uses = uses + 1
+
+  error usedUp
+
+aggregate Order
+  id uuid
+  code string
+
+  ## An order checks the code before its unit of work, then takes a use
+  command(clerk) Place(withCode Code.Id)
+    prepare
+      let s CodeState = Code.stateOf(codeId: withCode)
+    if s.uses >= s.limit
+      noUses()
+      return
+    placed(codeText: "")
+    [withCode].take()
+
+  event placed(codeText string)
+    code = codeText
+
+  error noUses

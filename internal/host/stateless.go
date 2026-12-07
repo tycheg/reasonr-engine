@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +27,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/config"
 	"github.com/tycheg/reasonr-engine/internal/dispatch"
 	"github.com/tycheg/reasonr-engine/internal/features"
+	"github.com/tycheg/reasonr-engine/internal/filelink"
 	"github.com/tycheg/reasonr-engine/internal/hub"
 	"github.com/tycheg/reasonr-engine/internal/kernel"
 	"github.com/tycheg/reasonr-engine/internal/pii"
@@ -35,6 +35,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/registry"
 	"github.com/tycheg/reasonr-engine/internal/rows"
 	"github.com/tycheg/reasonr-engine/internal/testapi"
+	"github.com/tycheg/reasonr-engine/internal/testhold"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -298,7 +299,9 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 				test.Stores = append(test.Stores, d)
 			}
 		}
+		test.Holds = testhold.New()
 		deps.TestAPI = test.Handler()
+		deps.Holds = test.Holds
 	}
 	if demo != nil {
 		demo.Timers = e.Timers

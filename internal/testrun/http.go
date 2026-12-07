@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/codecs"
 	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/internal/testhold"
 	"github.com/tycheg/reasonr-engine/kind"
 )
 
@@ -258,6 +260,77 @@ func (d *HTTPDriver) Command(ctx context.Context, call reasonr.CommandCall) (*re
 		return nil, fmt.Errorf("%s.%s: %w", ti.Name, mi.Name, err)
 	}
 	return st, d.captured(ctx, st)
+}
+
+// Hold sends a command that the server stops after its prepare
+// (reasonr.HoldDriver, RFC §27.1): the request names the hold in the
+// Reasonr-Test-Hold header and waits in the background; the driver waits
+// until the command is held (GET /_test/{tenant}/holds/{name}).
+func (d *HTTPDriver) Hold(ctx context.Context, call reasonr.CommandCall) (reasonr.Held, error) {
+	ti := d.s.Type(call.Entity)
+	mi := &ti.Methods[call.Command]
+	if ti.Kind == reasonr.TypeExternal || d.mcp || d.demo {
+		return nil, fmt.Errorf("%s.%s: only a model command is held, through the API in a test tenant", ti.Name, mi.Name)
+	}
+	auth, err := d.auth(call.Arena, call.Caller)
+	if err != nil {
+		return nil, err
+	}
+	id, err := d.idText(call.Arena, call.ID)
+	if err != nil {
+		return nil, err
+	}
+	body, err := d.args(call.Arena, mi.Params, call.Args)
+	if err != nil {
+		return nil, err
+	}
+	var key [8]byte
+	_, _ = rand.Read(key[:])
+	a := reasonr.GetArena()
+	h := &httpHeld{d: d, name: hex.EncodeToString(key[:]), what: ti.Name + "." + mi.Name, a: a, done: make(chan struct{})}
+	h.caller = call.Caller
+	h.caller.Subject = a.Copy(call.Arena, call.Caller.Subject)
+	go func() {
+		h.status, h.data, h.err = d.send(ctx, "POST", "/api/"+ti.Name+"/"+url.PathEscape(id)+"/"+mi.Name, auth, body,
+			http.Header{testhold.Header: {h.name}})
+		close(h.done)
+	}()
+	var res struct{ State string }
+	if err := d.call(ctx, "GET", "/_test/"+d.tenant+"/holds/"+h.name, "", nil, http.StatusOK, &res); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// httpHeld is a command the server holds after its prepare.
+type httpHeld struct {
+	d      *HTTPDriver
+	name   string
+	what   string
+	a      *reasonr.Arena
+	caller reasonr.Caller
+	done   chan struct{}
+	status int
+	data   []byte
+	err    error
+}
+
+// Release lets the command go on (POST
+// /_test/{tenant}/holds/{name}/release) and gives its outcome.
+func (h *httpHeld) Release(ctx context.Context) (*reasonr.Step, error) {
+	defer reasonr.PutArena(h.a)
+	if err := h.d.call(ctx, "POST", "/_test/"+h.d.tenant+"/holds/"+h.name+"/release", "", nil, http.StatusOK, nil); err != nil {
+		return nil, err
+	}
+	<-h.done
+	if h.err != nil {
+		return nil, h.err
+	}
+	st := h.d.step()
+	if err := h.d.response(st, h.status, h.data, h.caller, h.a); err != nil {
+		return nil, fmt.Errorf("%s: %w", h.what, err)
+	}
+	return st, h.d.captured(ctx, st)
 }
 
 // fake runs a fake command: POST /_test/{tenant}/fakes/{System}/{Command}.
