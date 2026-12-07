@@ -37,6 +37,10 @@ type CommandRequest struct {
 	// stored with the unit of work, and a retry gets the same response. ""
 	// — no key.
 	Idempotency string
+	// Prepared: the call carries its prepared values — a kind that runs
+	// commands outside the kernel admitted it (Admitter), and its prepare
+	// ran there — so the kernel does not run prepare again (plan 0026).
+	Prepared bool
 }
 
 // CommandResult is a command response. The values lie in Arena and are

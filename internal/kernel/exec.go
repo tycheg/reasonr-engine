@@ -60,11 +60,13 @@ func (k *Kernel) Command(ctx context.Context, req *kind.CommandRequest) (*kind.C
 	if res, err := k.files(ctx, interp, req.Tenant, &call); res != nil || err != nil {
 		return res, err
 	}
-	if res, err := k.prepare(ctx, interp, req.Tenant, &call); res != nil || err != nil {
-		return res, err
-	}
-	if f := kind.AfterPrepare(ctx); f != nil {
-		f() // a test holds the command between its checks and its unit of work
+	if !req.Prepared {
+		if res, err := k.prepare(ctx, interp, req.Tenant, &call); res != nil || err != nil {
+			return res, err
+		}
+		if f := kind.AfterPrepare(ctx); f != nil {
+			f() // a test holds the command between its checks and its unit of work
+		}
 	}
 	start := time.Now()
 	res, err := k.execute(ctx, interp, req.Tenant, call, req.Idempotency, reasonr.None)

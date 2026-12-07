@@ -369,6 +369,9 @@ func (k *Kernel) Admit(ctx context.Context, req *kind.CommandRequest) (*kind.Com
 		return res, err
 	}
 	req.Call.Args = call.Args
+	if f := kind.AfterPrepare(ctx); f != nil {
+		f() // a test holds the command between its checks and its unit of work
+	}
 	return nil, nil
 }
 
