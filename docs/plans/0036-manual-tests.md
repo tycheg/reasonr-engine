@@ -16,6 +16,7 @@ A test already runs on the `memory`, `api` and `web` drivers (RFC §27.3). The `
 
 ```sh
 reasonrd test --driver manual src                       # every test, chosen in the checklist
+reasonrd test --driver manual --ui ../app-ui/dist src   # the apps with their own primitives
 reasonrd test --driver manual --affected main src       # the tests the changes since main affect (§27.4)
 reasonrd test --driver manual Booking/tests/request.test.rr:58
 ```
@@ -103,4 +104,5 @@ The checklist follows the engine live, over the same WebSocket notifications the
 1. **The checklist is the driver's page**, not the engine's (M1): `reasonrd test` serves it at `--checklist` (127.0.0.1:7357), plain HTML with no build. The test server may be another machine (`--url`); the page and the run are the tester's.
 2. **The steps come from a preview.** A driver learns a test's steps one by one, so before the tester starts, the test runs once through the test API in a tenant of its own, which lists its steps and says whether it fails anyway.
 3. **An expected error** (§3.5) is reached when the command's answer has it; the runtime's receipts are not asked whether the UI showed it.
-4. **The list holds the tests the run reaches**, not every test of the model: the runner does not tell the driver its selection in advance.
+4. ~~The list holds the tests the run reaches.~~ Since 2026-12-08 (the author: "any test can be chosen") the list has every test of the run's selection, grouped by file, with a filter. The tester picks any test, in any order, again if needed (its last run counts), goes back to the list from a test not started, and ends the run with "Finish the run"; the tests not picked stay out of the report (`kind.TestRuns.Pick`, `testrun.ErrLeft`).
+5. **The app's own UI build**: `reasonrd test --ui <dir|url>` (and `reasonrd serve --ui`) has the test server in process serve a web runtime build with the app's own primitives, as `reasonrd dev --ui` does; without it the apps show the bundled standard catalog. The pilot runs with `--ui ../pilot-ui/web/dist`.

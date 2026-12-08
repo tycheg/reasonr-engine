@@ -3,6 +3,7 @@ package manual
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +25,14 @@ type noted struct {
 func (e *Engine) wrote(model, name string, failed bool, failures []string, m *testrun.Manual) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.done = append(e.done, noted{model: model, name: name, failed: failed || len(failures) > 0, failures: failures, m: m, at: time.Now()})
+	t := noted{model: model, name: name, failed: failed || len(failures) > 0, failures: failures, m: m, at: time.Now()}
+	// A test run again replaces its earlier run.
+	if i := slices.IndexFunc(e.done, func(d noted) bool { return d.model == model && d.name == name }); i >= 0 {
+		t.at = e.done[i].at
+		e.done = append(slices.Delete(e.done, i, i+1), t)
+	} else {
+		e.done = append(e.done, t)
+	}
 	if e.notes == "" {
 		return
 	}
@@ -39,6 +47,11 @@ func (e *Engine) wrote(model, name string, failed bool, failures []string, m *te
 func notesText(done []noted) string {
 	var b strings.Builder
 	start := done[0].at
+	for _, t := range done {
+		if t.at.Before(start) {
+			start = t.at
+		}
+	}
 	fmt.Fprintf(&b, "# Manual test run, %s\n\n", start.Format("2006-01-02 15:04"))
 	passed, failed, skipped := 0, 0, 0
 	for _, t := range done {

@@ -13,20 +13,28 @@
   body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
   header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
-  header .muted { color: var(--muted); }
+  .muted { color: var(--muted); }
   main { display: grid; grid-template-columns: minmax(200px, 280px) 1fr; min-height: calc(100vh - 50px); }
   @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
   nav { border-right: 1px solid var(--line); padding: 8px; overflow: auto; position: sticky; top: 0; max-height: calc(100vh - 50px); }
-  nav li { list-style: none; padding: 6px 8px; border-radius: 6px; display: flex; gap: 8px; }
-  nav li.current { background: var(--card); font-weight: 600; }
+  nav li { list-style: none; }
+  nav li button { width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; display: flex; gap: 8px; font-size: 13px; }
+  nav li button:hover:not(:disabled) { background: var(--card); }
+  nav li button:disabled { opacity: 1; cursor: default; color: var(--muted); }
+  nav li.current button { background: var(--card); font-weight: 600; color: var(--fg); }
+  nav li.passed .icon { color: var(--ok); }
+  nav li.failed .icon { color: var(--bad); }
   nav ul { margin: 0; padding: 0; }
+  nav .file { font-size: 11px; color: var(--muted); margin: 10px 8px 2px; word-break: break-all; }
+  nav input { width: 100%; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); margin-bottom: 6px; }
+  nav .count { font-size: 12px; color: var(--muted); margin: 0 4px 6px; }
   section { padding: 16px; max-width: 920px; }
   h2 { font-size: 18px; margin: 0 0 8px; }
   .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 16px; }
   button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sec { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   ol { margin: 0; padding: 0; }
   .step { list-style: none; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; background: var(--bg); }
@@ -54,13 +62,17 @@
   <span class="muted" id="mode"></span>
 </header>
 <main>
-  <nav aria-label="Tests"><ul id="tests"></ul></nav>
+  <nav aria-label="Tests">
+    <input id="filter" type="search" placeholder="Filter the tests" aria-label="Filter the tests">
+    <div class="count" id="count"></div>
+    <ul id="tests"></ul>
+  </nav>
   <section id="test" aria-live="polite"><p class="empty">Waiting for the run…</p></section>
 </main>
 <script>
 "use strict";
 const icons = { pending: "○", waiting: "◔", running: "▶", verdict: "?", passed: "✓", failed: "✗", skipped: "–" };
-let version = -1, state = null, note = "";
+let version = -1, state = null, note = "", filter = "", last = "";
 const editing = {}; // the steps whose comment the tester is writing
 
 const post = (path, body) => fetch("/_manual/" + path, { method: "POST", body: JSON.stringify(body || {}) })
@@ -114,16 +126,58 @@ function stepView(s, waiting) {
   return el("li", { class: "step " + s.status }, el("span", { class: "mark", "aria-hidden": "true" }, mark), el("div", {}, kids), run);
 }
 
+// A test is picked from the list, or instead of the one waiting to start.
+const canPick = () => state && (state.phase === "pick" || state.phase === "start");
+const ours = () => state.tests.filter((t) => t.model === state.model);
+
+// nextPending is the first test not run yet after the last one picked.
+function nextPending() {
+  const ts = ours();
+  const from = Math.max(0, ts.findIndex((t) => t.name === last) + 1);
+  return [...ts.slice(from), ...ts.slice(0, from)].find((t) => t.status === "pending");
+}
+
+function pick(name) { last = name; post("pick", { test: name }); }
+
+function renderList() {
+  const st = state, list = document.getElementById("tests");
+  const f = filter.trim().toLowerCase();
+  const shown = st.tests.filter((t) => !f || t.name.toLowerCase().includes(f) || (t.file || "").toLowerCase().includes(f));
+  const n = (s) => ours().filter((t) => t.status === s).length;
+  document.getElementById("count").textContent = ours().length + " tests · " + n("passed") + " passed · " + n("failed") + " failed · " +
+    n("skipped") + " skipped" + (f ? " · " + shown.length + " shown" : "");
+  const kids = [];
+  let group = null;
+  for (const t of shown) {
+    const g = (t.model !== st.model ? t.model + ": " : "") + (t.file || "");
+    if (g !== group) { group = g; if (g) kids.push(el("li", { class: "file" }, g)); }
+    const here = t.model === st.model;
+    kids.push(el("li", { class: (t.name === st.current && here ? "current " : "") + t.status },
+      el("button", { disabled: !here || !canPick() || t.name === st.current, title: here ? "" : "a test of another model",
+        onclick: () => pick(t.name) },
+        el("span", { class: "icon", "aria-hidden": "true" }, icons[t.status] || "○"),
+        el("span", {}, t.name, el("span", { class: "sr" }, " — " + t.status)))));
+  }
+  list.replaceChildren(...kids);
+}
+
 function render() {
   const st = state;
   document.getElementById("model").textContent = st.model ? "model " + st.model + " · " + st.url : "";
   document.getElementById("mode").textContent = "mode: " + (st.mode === "given" ? "everything up to when" : "step by step");
-  const list = document.getElementById("tests");
-  list.replaceChildren(...st.tests.map((t) =>
-    el("li", { class: t.name === st.current && t.model === st.model ? "current" : "" },
-      el("span", { "aria-hidden": "true" }, icons[t.status] || "○"), el("span", {}, t.name, el("span", { class: "sr" }, " — " + t.status)))));
+  renderList();
   const box = document.getElementById("test");
+  if (st.phase === "pick") {
+    const next = nextPending();
+    box.replaceChildren(el("h2", {}, "Choose a test"),
+      el("p", { class: "muted" }, "Pick any test in the list; a test already run can be run again, its last run counts."),
+      el("div", { class: "bar" },
+        next ? el("button", { class: "primary", onclick: () => pick(next.name) }, "Next: " + next.name) : null,
+        el("button", { onclick: () => { if (confirm("Finish the run? The tests not run stay out of the report.")) post("finish"); } }, "Finish the run")));
+    return;
+  }
   if (!st.current) { box.replaceChildren(el("p", { class: "empty" }, "Waiting for the run…")); return; }
+  if (st.phase === "loading") { box.replaceChildren(el("h2", {}, st.current), el("p", { class: "empty" }, "Preparing the steps…")); return; }
   const kids = [el("h2", {}, st.current)];
   const modeSel = el("select", { "aria-label": "Run mode", onchange: (e) => post("mode", { mode: e.target.value }) },
     el("option", { value: "given", selected: st.mode === "given" }, "Everything up to when"),
@@ -131,7 +185,8 @@ function render() {
   if (st.phase === "start") {
     kids.push(el("div", { class: "bar" }, modeSel,
       el("button", { class: "primary", onclick: () => post("start", { mode: modeSel.value }) }, "Start"),
-      el("button", { onclick: () => post("skip") }, "Skip")));
+      el("button", { onclick: () => post("skip") }, "Skip"),
+      el("button", { onclick: () => post("back") }, "Back to the list")));
   } else if (st.phase === "running") {
     kids.push(el("div", { class: "bar" }, el("label", {}, "Mode ", modeSel)));
   }
@@ -159,6 +214,8 @@ function render() {
   const focused = document.activeElement && document.activeElement.tagName === "TEXTAREA";
   if (!focused || !box.contains(document.activeElement)) box.replaceChildren(...kids);
 }
+
+document.getElementById("filter").addEventListener("input", (e) => { filter = e.target.value; if (state) renderList(); });
 
 async function poll() {
   try {

@@ -1,6 +1,7 @@
 package manual
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tycheg/reasonr-engine/internal/testrun"
 	"github.com/tycheg/reasonr-engine/internal/testwatch"
+	"github.com/tycheg/reasonr-engine/kind"
 )
 
 //go:embed checklist.html
@@ -55,6 +57,8 @@ type place struct {
 type test struct {
 	Name   string `json:"name"`
 	Model  string `json:"model"`
+	File   string `json:"file,omitempty"`
+	Line   int    `json:"line,omitempty"`
 	Status string `json:"status"` // pending, waiting, running, verdict, passed, failed, skipped
 }
 
@@ -66,7 +70,8 @@ type state struct {
 	URL     string `json:"url"`
 	Tests   []test `json:"tests"`
 	// The current test: its steps, the failures of its preview and of its
-	// run, the phase (start, running, verdict, done).
+	// run, the phase (pick — the tester chooses a test; start, running,
+	// verdict, done).
 	Current  string   `json:"current,omitempty"`
 	Phase    string   `json:"phase,omitempty"`
 	Steps    []*step  `json:"steps"`
@@ -80,6 +85,10 @@ type board struct {
 	mu sync.Mutex
 	st state
 
+	picks   chan string // the test the tester chose; "" — the run is over
+	leave   chan struct{}
+	next    string      // the test chosen while another one waited for its start
+	over    bool        // the tester ended the run while a test waited for its start
 	start   chan string // the mode a test starts in
 	skip    chan struct{}
 	run     chan int
@@ -94,7 +103,7 @@ type verdict struct {
 
 func newBoard(mode string) *board {
 	return &board{st: state{Mode: mode, Steps: []*step{}, Tests: []test{}},
-		start: make(chan string), skip: make(chan struct{}), run: make(chan int, 1), modes: make(chan string, 1),
+		picks: make(chan string), leave: make(chan struct{}), start: make(chan string), skip: make(chan struct{}), run: make(chan int, 1), modes: make(chan string, 1),
 		verdict: make(chan verdict)}
 }
 
@@ -107,12 +116,57 @@ func (b *board) mode() string {
 }
 
 // setModel is the model the run goes through now; its tests join the list
-// as the run reaches them.
+// when the tester picks from them.
 func (b *board) setModel(model, url string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.st.Model, b.st.URL = model, url
 	b.changed()
+}
+
+// pick lists the model's tests and waits for the tester to choose one:
+// its index, -1 — the run of the model is over.
+func (b *board) pick(ctx context.Context, tests []kind.TestEntry) (int, error) {
+	b.mu.Lock()
+	known := map[string]string{}
+	var list []test
+	for _, t := range b.st.Tests {
+		if t.Model == b.st.Model {
+			known[t.Name] = t.Status
+		} else {
+			list = append(list, t)
+		}
+	}
+	index := map[string]int{}
+	for i, t := range tests {
+		index[t.Name] = i
+		list = append(list, test{Name: t.Name, Model: b.st.Model, File: t.File, Line: t.Line, Status: cmp.Or(known[t.Name], "pending")})
+	}
+	b.st.Tests = list
+	b.st.Current, b.st.Phase, b.st.Steps, b.st.Preview, b.st.Failures, b.st.Waiting = "", "pick", []*step{}, nil, nil, 0
+	next, over := b.next, b.over
+	b.next, b.over = "", false
+	b.changed()
+	b.mu.Unlock()
+	for {
+		if over {
+			return -1, nil
+		}
+		if i, ok := index[next]; ok {
+			// The test's steps come from its preview run first.
+			b.mu.Lock()
+			b.st.Current, b.st.Phase = next, "loading"
+			b.changed()
+			b.mu.Unlock()
+			return i, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case next = <-b.picks:
+			over = next == ""
+		}
+	}
 }
 
 func (b *board) setTest(name, status string) {
@@ -132,12 +186,19 @@ func (b *board) begin(ctx context.Context, name string, steps []*step, preview [
 	if b.st.Steps == nil {
 		b.st.Steps = []*step{}
 	}
+	was := b.status(name)
 	b.setTest(name, "waiting")
 	b.changed()
 	b.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return false, ctx.Err()
+	case <-b.leave:
+		b.mu.Lock()
+		b.setTest(name, was)
+		b.changed()
+		b.mu.Unlock()
+		return false, testrun.ErrLeft
 	case <-b.skip:
 		b.mu.Lock()
 		b.setTest(name, "skipped")
@@ -156,6 +217,16 @@ func (b *board) begin(ctx context.Context, name string, steps []*step, preview [
 		b.mu.Unlock()
 		return false, nil
 	}
+}
+
+// status is the test's status in the list of the current model.
+func (b *board) status(name string) string {
+	for _, t := range b.st.Tests {
+		if t.Name == name && t.Model == b.st.Model {
+			return t.Status
+		}
+	}
+	return "pending"
 }
 
 // reach marks step k as the current one: the previewed step, or v when the
@@ -264,6 +335,9 @@ func (b *board) end(ctx context.Context, failures []string) (bool, string, error
 //
 //	GET  /_manual/           the page
 //	GET  /_manual/state      the state (JSON)
+//	POST /_manual/pick       {"test": "…"}: the next test, also instead of the one waiting to start
+//	POST /_manual/back       back to the list from the test waiting to start
+//	POST /_manual/finish     the run is over: tests not picked are not run
 //	POST /_manual/start      {"mode": "given" | "steps"}
 //	POST /_manual/skip
 //	POST /_manual/run        {"step": n}
@@ -290,6 +364,7 @@ func (b *board) handler() http.Handler {
 	})
 	// action decodes the tester's request for do.
 	type request struct {
+		Test   string `json:"test"`
 		Mode   string `json:"mode"`
 		Step   int    `json:"step"`
 		Failed bool   `json:"failed"`
@@ -312,6 +387,63 @@ func (b *board) handler() http.Handler {
 		}
 		return true
 	}
+	// choose hands the run the test the tester picked, or the end of the run
+	// (over), or neither — back to the list: to the list, or instead of the
+	// test waiting for its start.
+	choose := func(w http.ResponseWriter, name string, over bool) bool {
+		b.mu.Lock()
+		phase := b.st.Phase
+		if phase == "start" {
+			b.next, b.over = name, over
+		}
+		b.mu.Unlock()
+		return offer(w, func() bool {
+			switch phase {
+			case "pick":
+				if name == "" && !over {
+					return false // already at the list
+				}
+				select {
+				case b.picks <- name:
+					return true
+				default:
+				}
+			case "start":
+				select {
+				case b.leave <- struct{}{}:
+					return true
+				default:
+					b.mu.Lock()
+					b.next, b.over = "", false
+					b.mu.Unlock()
+				}
+			}
+			return false
+		})
+	}
+	mux.HandleFunc("POST /_manual/pick", action(func(w http.ResponseWriter, body request) bool {
+		if body.Test == "" {
+			http.Error(w, "no test", http.StatusBadRequest)
+			return false
+		}
+		b.mu.Lock()
+		found := false
+		for _, t := range b.st.Tests {
+			found = found || t.Name == body.Test && t.Model == b.st.Model
+		}
+		b.mu.Unlock()
+		if !found {
+			http.Error(w, "no such test in the model", http.StatusNotFound)
+			return false
+		}
+		return choose(w, body.Test, false)
+	}))
+	mux.HandleFunc("POST /_manual/back", action(func(w http.ResponseWriter, body request) bool {
+		return choose(w, "", false)
+	}))
+	mux.HandleFunc("POST /_manual/finish", action(func(w http.ResponseWriter, body request) bool {
+		return choose(w, "", true)
+	}))
 	mux.HandleFunc("POST /_manual/start", action(func(w http.ResponseWriter, body request) bool {
 		m := body.Mode
 		return offer(w, func() bool {

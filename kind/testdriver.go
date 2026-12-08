@@ -34,6 +34,18 @@ type TestRuns struct {
 	// Uncovered gives the places no step went through, for the report;
 	// nil — coverage is not counted.
 	Uncovered func() []string
+	// Pick, when set, lets a person choose the tests and their order (the
+	// manual driver): it gets the model's tests and gives the index of the
+	// next one to run, -1 — the run of the model is over. A test may be
+	// picked again; its last run counts. Tests never picked are not run.
+	Pick func(ctx context.Context, tests []TestEntry) (int, error)
+}
+
+// TestEntry is a test of a model to pick from.
+type TestEntry struct {
+	Name string
+	File string // the path relative to the module
+	Line int
 }
 
 // TestAPI is a client of the test API of a test mode server for one run:

@@ -45,7 +45,7 @@ func TestPerf(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	url, stop, err := serveTest(context.Background(), model, "")
+	url, stop, err := serveTest(context.Background(), model, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,10 +31,11 @@ type Env struct {
 	// through the apps; nil — none.
 	Manual kind.TestDriver
 	// Serve starts a test mode server of the module module with the
-	// configuration config ("" — everything in memory) for the api and web
-	// drivers without --url; stop stops it and returns the server log. nil
-	// — --url is needed.
-	Serve func(ctx context.Context, module, config string) (url string, stop func() string, err error)
+	// configuration config ("" — everything in memory) and the web runtime
+	// build ui ("" — the bundled one) for the api and web drivers without
+	// --url; stop stops it and returns the server log. nil — --url is
+	// needed.
+	Serve func(ctx context.Context, module, config, ui string) (url string, stop func() string, err error)
 }
 
 // Drivers are the --driver drivers.
@@ -56,6 +57,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	driverList := fl.String("driver", "memory", "comma-separated drivers: memory, api, web, mobile; a test runs on them in order")
 	serverURL := fl.String("url", "", "the test mode server address for api and web; without it the server starts in process")
 	cfgPath := fl.String("config", "", "the configuration of the server in process (engine.yaml); by default everything is in memory")
+	uiBuild := fl.String("ui", "", "the web runtime build the server in process serves: a directory or a dev server address (an app's own primitives, --driver manual and web); by default the bundled one")
 	parallel := fl.Int("parallel", runtime.NumCPU(), "tests at once")
 	serveQueue := fl.Bool("serve", false, "coordinator: a test queue for reasonrd test-worker workers")
 	listen := fl.String("listen", ":7070", "the coordinator address (--serve)")
@@ -87,6 +89,9 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 		return 2
 	case *serverURL != "" && *cfgPath != "":
 		fmt.Fprintln(stderr, "reasonr: --config is for a server in process: without --url")
+		return 2
+	case *uiBuild != "" && (*serverURL != "" || !remote):
+		fmt.Fprintln(stderr, "reasonr: --ui is for a server in process: the api, web and manual drivers without --url")
 		return 2
 	case !remote && *cfgPath != "":
 		fmt.Fprintln(stderr, "reasonr: --config is for the api and web drivers")
@@ -150,7 +155,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 			}
 			url, stop := *serverURL, func() string { return "" }
 			if remote && url == "" {
-				if url, stop, err = env.Serve(ctx, dir, *cfgPath); err != nil {
+				if url, stop, err = env.Serve(ctx, dir, *cfgPath, *uiBuild); err != nil {
 					fmt.Fprintf(stderr, "reasonr: %s: test mode server: %v\n", dir, err)
 					return 2
 				}
@@ -414,7 +419,7 @@ func modelDrivers(ctx context.Context, m *reasonr.Model, model string, drivers [
 				fmt.Fprintf(stderr, "reasonr: %s: %v\n", dir, err)
 				return nil, nil, true
 			}
-			out = append(out, Driver{Name: name, New: runs.New, Runs: runs.Runs})
+			out = append(out, Driver{Name: name, New: runs.New, Runs: runs.Runs, Pick: runs.Pick})
 		case "web":
 			api := func(ctx context.Context) (kind.TestAPI, error) { return NewHTTPDriver(ctx, url, model, m.Schema()) }
 			runs, err := env.Web.Model(ctx, m, model, url, api)

@@ -315,6 +315,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready func(*hos
 	roles := c.fs.String("roles", "", "process roles: api, dispatch and the engine kind's (stateless: timers, dispatch); by default — all")
 	test := c.fs.Bool("test", false, "test mode: Test authentication (never in production)")
 	c.listen = c.fs.String("listen", "", "the http ingress address instead of the configuration's, for example 127.0.0.1:8081")
+	ui := c.fs.String("ui", "", "an own web runtime build: a directory (ui.dir) or a dev server address (ui.proxy)")
+	c.adjust = func(cfg *config.Config) error { return uiConfig(cfg, *ui) }
 	if code := c.prepare(ctx, args, stderr, *test || hasFlag(args, "test")); code != 0 {
 		return code
 	}

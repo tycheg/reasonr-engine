@@ -175,6 +175,13 @@ func devConfig(cfg *config.Config, fromFile bool, tenants []string, systems map[
 	for s, url := range systems {
 		cfg.Integrations[s] = config.NewMap("type", "http", "url", url)
 	}
+	return uiConfig(cfg, ui)
+}
+
+// uiConfig makes the http ingress serve the web runtime build ui: a
+// directory (ui.dir) or a dev server address (ui.proxy); "" — the bundled
+// one (reasonrd dev and serve --ui).
+func uiConfig(cfg *config.Config, ui string) error {
 	if ui == "" {
 		return nil
 	}

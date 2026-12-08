@@ -113,7 +113,7 @@ func perfCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 	}
 	if opts.Base == "" {
-		url, stop, err := serveTest(ctx, dir, *cfg)
+		url, stop, err := serveTest(ctx, dir, *cfg, "")
 		if err != nil {
 			fmt.Fprintf(stderr, "reasonrd perf: test mode server: %v\n", err)
 			return 2

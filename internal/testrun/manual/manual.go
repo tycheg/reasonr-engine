@@ -106,7 +106,7 @@ func (e *Engine) Model(ctx context.Context, m *reasonr.Model, model, url string,
 		}
 		r := &run{e: e, b: e.board, m: m, s: m.Schema(), url: strings.TrimRight(url, "/"), h: h, open: open}
 		return r, func() { _ = h.Close(context.WithoutCancel(ctx)) }, nil
-	}}, nil
+	}, Pick: e.board.pick}, nil
 }
 
 // start serves the checklist once.

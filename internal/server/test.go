@@ -27,7 +27,7 @@ func testEnv() testrun.Env {
 
 // serveTest is testrun.Env.Serve: reasonrd serve --test of the module in
 // this process on a free address.
-func serveTest(ctx context.Context, module, config string) (string, func() string, error) {
+func serveTest(ctx context.Context, module, config, ui string) (string, func() string, error) {
 	addr, err := testrun.FreeAddr()
 	if err != nil {
 		return "", nil, err
@@ -37,7 +37,7 @@ func serveTest(ctx context.Context, module, config string) (string, func() strin
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
-		serve(ctx, testrun.ServeArgs(module, config, addr)[1:], log, nil)
+		serve(ctx, testrun.ServeArgs(module, config, ui, addr)[1:], log, nil)
 	}()
 	stop := func() string {
 		cancel()

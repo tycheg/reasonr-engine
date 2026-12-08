@@ -5,7 +5,9 @@
 package testrun
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -64,6 +66,8 @@ type Driver struct {
 	// Runs is how many runs a test needs on this driver; it is asked of the
 	// driver of the first run after it. nil — one run.
 	Runs func(d reasonr.Driver) int
+	// Pick has a person choose the tests and their order (kind.TestRuns.Pick).
+	Pick func(ctx context.Context, tests []kind.TestEntry) (int, error)
 }
 
 // Location is a place in the source: the absolute file path and a line (0
@@ -132,11 +136,15 @@ type ManualStep struct {
 	Comment string `json:"comment,omitempty"` // the tester's comment on the step
 }
 
+// ErrLeft is ManualRun.Begin's error when the tester left the test for
+// another one before starting it: the test is not run.
+var ErrLeft = errors.New("the tester left the test")
+
 // ManualRun is a driver run a person drives (--driver manual): the
 // runner tells it the test before the run and asks its verdict after.
 type ManualRun interface {
 	// Begin shows the test and waits for the tester to start it; skip —
-	// the tester skipped it.
+	// the tester skipped it; ErrLeft — the tester chose another test.
 	Begin(ctx context.Context, name string) (skip bool, err error)
 	// End shows the test's failures and waits for the tester's verdict:
 	// failed — the tester failed it; note — the tester's note.
@@ -175,24 +183,65 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 	manual := make([]*Manual, len(names))
 	errs := make([]error, len(names))
 	took := make([]time.Duration, len(names))
-	par := max(opts.Parallel, 1)
-	sem := make(chan struct{}, par)
-	var wg sync.WaitGroup
-	for i, name := range names {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			start := time.Now()
-			results[i], manual[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen, touched)
-			took[i] = time.Since(start)
-		}()
-		if par == 1 {
-			wg.Wait()
+	var pick func(ctx context.Context, tests []kind.TestEntry) (int, error)
+	for _, d := range drivers {
+		if d.Pick != nil {
+			pick = d.Pick
 		}
 	}
-	wg.Wait()
+	if pick != nil {
+		// A person chooses the tests one by one; a test left before its start
+		// keeps its earlier run, if any.
+		rel := map[string]string{}
+		for r, name := range files {
+			rel[name] = r
+		}
+		tests := make([]kind.TestEntry, len(names))
+		for i, name := range names {
+			p := pos[name]
+			tests[i] = kind.TestEntry{Name: name, File: cmp.Or(rel[p.Filename], p.Filename), Line: p.Line}
+		}
+		for {
+			i, err := pick(ctx, tests)
+			if err != nil {
+				return nil, err
+			}
+			if i < 0 || i >= len(names) {
+				break
+			}
+			start := time.Now()
+			res, m, err := runs(ctx, mach, names[i], drivers, opts, seen, touched)
+			if errors.Is(err, ErrLeft) {
+				continue
+			}
+			results[i], manual[i], errs[i], took[i] = res, m, err, time.Since(start)
+			if err != nil {
+				break
+			}
+		}
+	} else {
+		par := max(opts.Parallel, 1)
+		sem := make(chan struct{}, par)
+		var wg sync.WaitGroup
+		for i, name := range names {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func() {
+				defer func() { <-sem; wg.Done() }()
+				start := time.Now()
+				results[i], manual[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen, touched)
+				took[i] = time.Since(start)
+			}()
+			if par == 1 {
+				wg.Wait()
+			}
+		}
+		wg.Wait()
+	}
 	for i, name := range names {
+		if results[i] == nil && errs[i] == nil {
+			continue // not picked
+		}
 		if errs[i] != nil {
 			return nil, fmt.Errorf("test %q: %w", name, errs[i])
 		}

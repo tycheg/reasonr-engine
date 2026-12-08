@@ -79,6 +79,12 @@ app(Customer) Shop
 const manualTests = `let c1 = new Customer.Id
 let b1 = new Box.Id
 
+test "A customer sees the added box"
+  given
+    [b1].Add(boxName: "Tools").as(c1)
+  then
+    Box.Details(boxId: b1).as(c1).matches(name: "Tools")
+
 test "A customer adds a box and renames it"
   given
     [b1].Add(boxName: "Tools").as(c1)
@@ -88,11 +94,12 @@ test "A customer adds a box and renames it"
     Box.Details(boxId: b1).as(c1).matches(name: "Garden")
 `
 
-// TestManual: on the manual driver (plan 0036) a person does the given
-// step in the app in the mode "step by step" — its create takes the test's
-// identifier — and has the system Run the when step; the then check runs
-// by itself; the tester's verdict and note go to the report, which says
-// who did each step.
+// TestManual: on the manual driver (plan 0036) the tester picks any test
+// from the list, may go back to it, and ends the run with tests not run,
+// which stay out of the report. A person does the given step in the app in
+// the mode "step by step" — its create takes the test's identifier — and
+// has the system Run the when step; the then check runs by itself; the
+// tester's verdict and note go to the report, which says who did each step.
 func TestManual(t *testing.T) {
 	if testing.Short() {
 		t.Skip("a test mode server — not with -short")
@@ -129,6 +136,8 @@ func TestManual(t *testing.T) {
 	}
 	var st struct {
 		Phase    string
+		Current  string
+		Tests    []struct{ Name, File, Status string }
 		URL      string
 		Waiting  int
 		Steps    []stepState
@@ -166,6 +175,16 @@ func TestManual(t *testing.T) {
 		}
 	}
 
+	const name = "A customer adds a box and renames it"
+	wait("the list", func() bool { return st.Phase == "pick" && len(st.Tests) == 2 })
+	if st.Tests[1].Name != name || st.Tests[1].File != "box.test.rr" || st.Tests[1].Status != "pending" {
+		t.Fatalf("the list: %+v", st.Tests)
+	}
+	post("pick", `{"test":"`+name+`"}`)
+	wait("the test to wait for its start", func() bool { return st.Phase == "start" && st.Current == name })
+	post("back", `{}`)
+	wait("the list again", func() bool { return st.Phase == "pick" && st.Tests[1].Status == "pending" })
+	post("pick", `{"test":"`+name+`"}`)
 	wait("the test to start", func() bool { return st.Phase == "start" && len(st.Steps) == 3 })
 	if s := st.Steps[0]; s.Method != "Box.Add" || len(s.Places) == 0 || s.Places[0].App != "Shop" || s.Places[0].Screen != "Boxes" {
 		t.Fatalf("the given step's hints: %+v", s)
@@ -199,6 +218,8 @@ func TestManual(t *testing.T) {
 	}
 	post("comment", `{"step":1,"note":"the Add button is far from the list"}`)
 	post("verdict", `{"failed":false,"note":"the form is fine"}`)
+	wait("the list after the verdict", func() bool { return st.Phase == "pick" && st.Tests[1].Status == "passed" })
+	post("finish", `{}`)
 
 	select {
 	case code := <-exit:
@@ -214,6 +235,9 @@ func TestManual(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the report has no %q:\n%s", want, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "A customer sees the added box") {
+		t.Errorf("a test not picked is in the report:\n%s", out.String())
 	}
 	md, err := os.ReadFile(notes)
 	if err != nil {

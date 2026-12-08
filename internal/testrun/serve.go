@@ -24,10 +24,13 @@ func FreeAddr() (string, error) {
 
 // ServeArgs are the reasonrd serve arguments of a test mode server of the
 // module module at the address addr; config "" — everything in memory.
-func ServeArgs(module, config, addr string) []string {
+func ServeArgs(module, config, ui, addr string) []string {
 	args := []string{"serve", "--model", module, "--test", "--listen", addr}
 	if config != "" {
 		args = append(args, "--config", config)
+	}
+	if ui != "" {
+		args = append(args, "--ui", ui)
 	}
 	return args
 }
@@ -76,14 +79,14 @@ func (l *Log) String() string {
 
 // ExecServer is an Env.Serve that runs the engine binary bin (reasonrd or
 // a platform build): it has the configuration's adapters.
-func ExecServer(bin string) func(ctx context.Context, module, config string) (string, func() string, error) {
-	return func(ctx context.Context, module, config string) (string, func() string, error) {
+func ExecServer(bin string) func(ctx context.Context, module, config, ui string) (string, func() string, error) {
+	return func(ctx context.Context, module, config, ui string) (string, func() string, error) {
 		addr, err := FreeAddr()
 		if err != nil {
 			return "", nil, err
 		}
 		log := &Log{}
-		cmd := exec.Command(bin, ServeArgs(module, config, addr)...)
+		cmd := exec.Command(bin, ServeArgs(module, config, ui, addr)...)
 		cmd.Stdout, cmd.Stderr = log, log
 		if err := cmd.Start(); err != nil {
 			return "", nil, err

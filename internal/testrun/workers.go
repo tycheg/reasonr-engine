@@ -422,7 +422,7 @@ func (w *worker) model(ctx context.Context, j *Job) *workerModel {
 				return
 			}
 			var stop func() string
-			if url, stop, wm.err = w.o.Env.Serve(context.WithoutCancel(ctx), j.Module, w.o.Config); wm.err != nil {
+			if url, stop, wm.err = w.o.Env.Serve(context.WithoutCancel(ctx), j.Module, w.o.Config, ""); wm.err != nil {
 				return
 			}
 			w.mu.Lock()
