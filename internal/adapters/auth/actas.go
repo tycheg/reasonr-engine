@@ -39,6 +39,11 @@ func (m *Impersonation) ActAs(_ context.Context, tenant port.Tenant, by reasonr.
 	return id.Caller(m.Catalog, a)
 }
 
+// May reports whether by may act as someone in the tenant.
+func (m *Impersonation) May(tenant port.Tenant, by reasonr.Caller) bool {
+	return m.Any || m.allowed(tenant, by)
+}
+
 // allowed: by has one of the roles, compared by the tenant's model as the
 // caller's roles are (Schema.Role).
 func (m *Impersonation) allowed(tenant port.Tenant, by reasonr.Caller) bool {

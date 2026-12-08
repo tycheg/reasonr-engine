@@ -41,6 +41,12 @@ type Options struct {
 	Receipts bool
 	// Test is the engine's test mode: "sign in as".
 	Test bool
+	// Demo holds the tenants with demo: true (RFC §27.5): the test sign-in
+	// and the sign-in portal work in them on a production server.
+	Demo map[string]bool
+	// Reader reads the main store: the sign-in portal lists the actors of
+	// a type with it; nil — the portal lists no one.
+	Reader kind.Reader
 	// Dir is the runtime build directory (ingress.ui.dir); "" — Bundle, or
 	// the default bundle a binary links (registry.RegisterUIBundle).
 	Dir    string
@@ -115,6 +121,8 @@ func New(x kind.Executor, deps ports.EdgeDeps, opts Options) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /app/_login", s.login)
+	mux.HandleFunc("GET /app/_portal", s.portal)
+	mux.HandleFunc("GET /app/_portal/actors", s.portalActorsPage)
 	mux.HandleFunc("GET /app/{app}", s.withApp(s.manifest))
 	mux.HandleFunc("POST /app/{app}/_receipts", s.withApp(s.receive))
 	mux.HandleFunc("GET /app/{app}/screens/{file}", s.withApp(s.screen))
@@ -127,12 +135,20 @@ func (s *Server) Handler() http.Handler {
 }
 
 // login is GET /app/_login: how to sign in (before authentication): test
-// mode "sign in as" or OIDC.
+// mode "sign in as" or OIDC, and whether the sign-in portal is there
+// (/app/_portal): in test mode, with demo tenants, and for those who may
+// act as others.
 func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
 	body := struct {
-		Test bool  `json:"test,omitempty"`
-		OIDC *OIDC `json:"oidc,omitempty"`
-	}{s.opts.Test, s.opts.OIDC}
+		Test   bool     `json:"test,omitempty"`
+		OIDC   *OIDC    `json:"oidc,omitempty"`
+		Portal bool     `json:"portal,omitempty"`
+		Demo   []string `json:"demo,omitempty"` // the demo tenants: the test sign-in works there
+	}{Test: s.opts.Test, OIDC: s.opts.OIDC, Portal: s.opts.Test || len(s.opts.Demo) > 0 || s.impersonator != nil}
+	for t := range s.opts.Demo {
+		body.Demo = append(body.Demo, t)
+	}
+	slices.Sort(body.Demo)
 	data, _ := json.Marshal(body)
 	writeJSON(w, http.StatusOK, data)
 }

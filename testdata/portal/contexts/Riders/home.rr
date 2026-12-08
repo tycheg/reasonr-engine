@@ -1,0 +1,2 @@
+screen Home
+  Card(Rider.Me())

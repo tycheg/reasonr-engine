@@ -1,0 +1,38 @@
+# A rider, signed in as an Auth user; blocked riders stay in the list.
+actor Rider
+  id uuid
+  name string
+  phone string
+  status RiderStatus
+
+  machine(status, [
+    active: [blocked],
+    blocked: [active],
+  ])
+
+  @create
+  command(self) Join(riderName string, riderPhone string)
+    joined(riderName: riderName, riderPhone: riderPhone)
+
+  command(admin) Block()
+    blocked()
+
+  event joined(riderName string, riderPhone string)
+    name = riderName
+    phone = riderPhone
+
+  event blocked()
+    status = blocked
+
+  query(Rider) Me() Card
+    let x = [me]
+    if x == none
+      return Card(name: "")
+    return Card(name: x.name)
+
+enum RiderStatus
+  active
+  blocked
+
+value Card
+  name string

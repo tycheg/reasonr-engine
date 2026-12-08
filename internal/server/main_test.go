@@ -118,10 +118,13 @@ limits: { retries: 4 }
 	if code, _ := do("GET", "/api/poll?wait=0s", "Test actor=Driver:"+d1, ""); code != 200 {
 		t.Fatalf("long polling is on in the configuration: %d", code)
 	}
-	// The app API (RFC §22): test sign-in, the manifest, screen data, the
-	// web runtime.
-	if code, body := do("GET", "/app/_login", "", ""); code != 200 || body != `{"test":true}` {
+	// The app API (RFC §22): test sign-in and the sign-in portal, the
+	// manifest, screen data, the web runtime.
+	if code, body := do("GET", "/app/_login", "", ""); code != 200 || body != `{"test":true,"portal":true}` {
 		t.Fatalf("/app/_login: %d %s", code, body)
+	}
+	if code, body := do("GET", "/app/_portal/actors?type=Driver", "", ""); code != 200 || !strings.Contains(body, d1) {
+		t.Fatalf("the portal lists the drivers from the main store: %d %s", code, body)
 	}
 	if code, body := do("GET", "/app/DriverApp", "Test actor=Driver:"+d1, ""); code != 200 || !strings.Contains(body, `"Shift"`) {
 		t.Fatalf("the DriverApp manifest: %d %s", code, body)

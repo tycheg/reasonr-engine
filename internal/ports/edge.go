@@ -49,6 +49,9 @@ const ActAsHeader = "X-Reasonr-Act-As"
 // actor that is not one of the model — ErrUnauthenticated.
 type Impersonator interface {
 	ActAs(ctx context.Context, tenant port.Tenant, by reasonr.Caller, actor string, a *reasonr.Arena) (reasonr.Caller, error)
+	// May reports whether by may act as someone in the tenant: the sign-in
+	// portal lists the people only to such a caller.
+	May(tenant port.Tenant, by reasonr.Caller) bool
 }
 
 // Authenticator determines the data tenant and the caller; Subject is in

@@ -191,7 +191,8 @@ func TestManifestAndScreens(t *testing.T) {
 	if en := e.ok(e.do("GET", "/app/Admin?lang=de", adminS, "")); en.body["lang"] != "de" {
 		t.Errorf("language: %s", en.raw)
 	}
-	if r := e.ok(e.do("GET", "/app/_login", "", "")); r.raw != "{}" {
+	// No test mode and no OIDC; the portal is there for those who act as others.
+	if r := e.ok(e.do("GET", "/app/_login", "", "")); r.raw != `{"portal":true}` {
 		t.Errorf("_login: %s", r.raw)
 	}
 	if r := e.ok(e.do("GET", "/app/Admin/openapi.json", adminS, "")); !strings.Contains(r.raw, "Admin.AdminOrder:Order.Edit") {

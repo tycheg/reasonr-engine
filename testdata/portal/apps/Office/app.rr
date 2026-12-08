@@ -1,0 +1,4 @@
+@title("Office")
+app(Auth.User, Organization.Employee, admin) Office
+  Menu
+    Desk

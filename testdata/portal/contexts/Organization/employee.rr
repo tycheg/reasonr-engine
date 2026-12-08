@@ -1,0 +1,29 @@
+# The sign-in portal's model (reasonr-auth plan 0035): employees with
+# configurable roles, signed in as Auth users.
+role admin
+
+aggregate Role(std.Role<admin>)
+  id uuid
+
+@configurable
+actor Employee(std.HasRoles<Role, admin>)
+  id uuid
+  name string
+  email string
+
+  @create
+  command(admin) Hire(employeeName string, employeeEmail string)
+    hired(employeeName: employeeName, employeeEmail: employeeEmail)
+
+  event hired(employeeName string, employeeEmail string)
+    name = employeeName
+    email = employeeEmail
+
+  query(Employee) Me() Card
+    let x = [me]
+    if x == none
+      return Card(name: "")
+    return Card(name: x.name)
+
+value Card
+  name string

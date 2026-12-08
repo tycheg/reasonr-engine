@@ -1,0 +1,3 @@
+# A user of the identity provider: every signed-in person is one.
+actor User
+  id uuid

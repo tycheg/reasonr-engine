@@ -1,0 +1,4 @@
+@title("Ride")
+app(Auth.User, Riders.Rider) Rider
+  Menu
+    Home

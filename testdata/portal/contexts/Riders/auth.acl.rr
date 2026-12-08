@@ -1,0 +1,2 @@
+acl Auth
+  actor Rider = Auth.User
