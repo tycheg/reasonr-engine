@@ -139,6 +139,9 @@ type LeasedTimer struct {
 	// At is the moment by the clock of the scenario that set the timer;
 	// Offset is the offset of that clock: the real moment is At − Offset.
 	Offset time.Duration
+	// Prepared: Args carry what the command's prepare read outside the
+	// unit of work (TimerPreparer), and Fire does not prepare again.
+	Prepared bool
 }
 
 // EffectSource holds committed units of work by position (the outbox).

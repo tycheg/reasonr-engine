@@ -40,8 +40,10 @@ func (k *Kernel) Fire(ctx context.Context, t *kind.LeasedTimer) (*kind.CommandRe
 		Caller: reasonr.Caller{Kind: reasonr.CallerTimer, Tenant: string(t.Tenant)}, Now: now, Contexts: k.cfg.Contexts,
 	}
 	k.features(t.Tenant, interp.Schema(), &call.Caller, call.Arena)
-	if res, err := k.prepare(ctx, interp, t.Tenant, &call); res != nil || err != nil {
-		return res, err
+	if !t.Prepared {
+		if res, err := k.prepare(ctx, interp, t.Tenant, &call); res != nil || err != nil {
+			return res, err
+		}
 	}
 	res, err := k.execute(ctx, interp, t.Tenant, call, "", t.ID)
 	k.timers.Add(1, outcome(res, err))
@@ -70,6 +72,38 @@ func (k *Kernel) Fire(ctx context.Context, t *kind.LeasedTimer) (*kind.CommandRe
 		return nil, errors.Join(err, rerr)
 	}
 	return nil, err
+}
+
+var _ kind.TimerPreparer = (*Kernel)(nil)
+
+// Prepares reports whether the timer's command has a prepare.
+func (k *Kernel) Prepares(t *kind.LeasedTimer) bool {
+	interp, err := k.cfg.Programs.Interpreter(t.Tenant)
+	if err != nil {
+		return false
+	}
+	ti := interp.Schema().Type(t.Entity)
+	return ti != nil && int(t.Command) < len(ti.Methods) && ti.Methods[t.Command].Prepare != ""
+}
+
+// PrepareTimer runs the prepare of a fired timer's command, as Fire would,
+// and keeps what it read in t (a kind's gateway, outside the BLP).
+func (k *Kernel) PrepareTimer(ctx context.Context, t *kind.LeasedTimer) (*kind.CommandResult, error) {
+	interp, err := k.cfg.Programs.Interpreter(t.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	ctx = port.WithOffset(ctx, t.Offset)
+	call := reasonr.CommandCall{
+		Entity: t.Entity, ID: t.EntityID, Command: t.Command, Args: t.Args, Arena: t.Arena,
+		Caller: reasonr.Caller{Kind: reasonr.CallerTimer, Tenant: string(t.Tenant)}, Now: k.clock.Now(t.Tenant).Add(t.Offset), Contexts: k.cfg.Contexts,
+	}
+	k.features(t.Tenant, interp.Schema(), &call.Caller, call.Arena)
+	if res, err := k.prepare(ctx, interp, t.Tenant, &call); res != nil || err != nil {
+		return res, err
+	}
+	t.Args, t.Prepared = call.Args, true
+	return nil, nil
 }
 
 // forgottenArg returns the name of a non-optional personal parameter of

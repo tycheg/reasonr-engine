@@ -1,0 +1,64 @@
+# A timer's command with a prepare (compiler plan 0026): an order reprices
+# itself a minute after it is placed, reading its tariff in the prepare.
+# A kind whose business logic processor must not run prepare hands the
+# fired timer to a gateway, which prepares it (kind.TimerPreparer).
+
+role clerk
+
+value Quote
+  price int
+
+value OrderState
+  price int
+  repriced bool
+
+aggregate Tariff
+  id string
+  price int
+
+  command(clerk) Set(tariffPrice int)
+    priced(tariffPrice: tariffPrice)
+
+  query quoteOf(tariffId Tariff.Id) Quote
+    let t = [tariffId]
+    return Quote(price: t?.price ?? 0)
+
+  event priced(tariffPrice int)
+    price = tariffPrice
+
+aggregate Order
+  id uuid
+  price int
+  repriced bool
+
+  command(clerk) Place(withTariff Tariff.Id, startPrice int)
+    placed(startPrice: startPrice)
+    schedule(at: now + 1m, run: reprice(onTariff: withTariff))
+
+  ## The same a second after it is placed
+  command(clerk) PlaceSoon(withTariff Tariff.Id, startPrice int)
+    placed(startPrice: startPrice)
+    schedule(at: now + 1s, run: reprice(onTariff: withTariff))
+
+  ## The price of the tariff now
+  command(clerk) Reprice(onTariff Tariff.Id)
+    prepare
+      let q Quote = Tariff.quoteOf(tariffId: onTariff)
+    repricedAt(newPrice: q.price)
+
+  ## The price of the tariff by then
+  command reprice(onTariff Tariff.Id)
+    prepare
+      let q Quote = Tariff.quoteOf(tariffId: onTariff)
+    repricedAt(newPrice: q.price)
+
+  query(clerk) State(orderId Order.Id) OrderState
+    let o = [orderId]
+    return OrderState(price: o?.price ?? 0, repriced: o?.repriced ?? false)
+
+  event placed(startPrice int)
+    price = startPrice
+
+  event repricedAt(newPrice int)
+    price = newPrice
+    repriced = true

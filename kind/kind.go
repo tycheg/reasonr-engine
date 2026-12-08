@@ -289,6 +289,20 @@ type Admitter interface {
 	Admit(ctx context.Context, req *CommandRequest) (*CommandResult, error)
 }
 
+// TimerPreparer prepares a fired timer's command apart from its unit of
+// work (compiler plan 0026): prepare calls queries and external systems,
+// so a kind whose business logic processor must not run it (it scales only
+// up, prepare scales out) hands such timers to its gateways. They prepare
+// them and send them back prepared (LeasedTimer.Prepared).
+type TimerPreparer interface {
+	// Prepares reports whether the timer's command has a prepare.
+	Prepares(t *LeasedTimer) bool
+	// PrepareTimer runs the prepare of the timer's command: t.Args get
+	// what it read, and t.Prepared is set. A non-nil result holds the
+	// errors prepare raised: the command does not run.
+	PrepareTimer(ctx context.Context, t *LeasedTimer) (*CommandResult, error)
+}
+
 // DeliverFunc runs the ACL reactions to an event (Kernel.Deliver).
 type DeliverFunc func(ctx context.Context, tenant port.Tenant, a *reasonr.Arena, t reasonr.TypeRef, id reasonr.Value, ev reasonr.MethodRef, args reasonr.Record, key string) (*CommandResult, error)
 

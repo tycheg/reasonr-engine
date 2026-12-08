@@ -1,0 +1,30 @@
+test "A timer's command prepares before its unit of work"
+  let o1 = new Order.Id
+  given
+    [Tariff.Id("day")].Set(tariffPrice: 10).as(clerk)
+    [o1].Place(withTariff: Tariff.Id("day"), startPrice: 10).as(clerk)
+    [Tariff.Id("day")].Set(tariffPrice: 25).as(clerk)
+  when
+    clock(+2m)
+  then
+    Order.State(orderId: o1).as(clerk).matches(price: 25, repriced: true)
+
+test "A soon timer reprices too"
+  let o1 = new Order.Id
+  given
+    [Tariff.Id("night")].Set(tariffPrice: 7).as(clerk)
+    [o1].PlaceSoon(withTariff: Tariff.Id("night"), startPrice: 5).as(clerk)
+  when
+    clock(+2s)
+  then
+    Order.State(orderId: o1).as(clerk).matches(price: 7, repriced: true)
+
+test "A clerk reprices an order now"
+  let o1 = new Order.Id
+  given
+    [Tariff.Id("day")].Set(tariffPrice: 12).as(clerk)
+    [o1].Place(withTariff: Tariff.Id("day"), startPrice: 10).as(clerk)
+  when
+    [o1].Reprice(onTariff: Tariff.Id("day")).as(clerk)
+  then
+    Order.State(orderId: o1).as(clerk).matches(price: 12, repriced: true)
