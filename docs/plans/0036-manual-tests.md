@@ -30,8 +30,11 @@ Like any driver, the run uses a server in test mode (its own, or `--url`) and gi
    - by name or file in the command line;
    - by `--affected <rev>`, from a commit or a diff;
    - by ticking tests in the list.
-2. **The chosen test's steps**, each with a check mark:
-   - `given` steps run at once through the test API, as for the `web` driver, and are ticked by the system;
+2. **The chosen test's steps**, each with a check mark. Every step, `given` and `when`, has a **"Run" button**: the system does that step itself through the test API, as the `api` driver would, and ticks it with the mark "done by the system". Without the button, the person does the step in the app by hand. The steps go in order: a step's button is available once the steps before it are done, by hand or by the system.
+   - **The run mode** is chosen in the page before a test starts, and can be changed during it:
+     - **"Everything up to `when`"** (the default): the system runs the `given` steps at once, as the `web` driver does, and the person starts from the first `when`;
+     - **"Step by step"**: nothing runs by itself; for each step the person either clicks it in the app or presses its "Run".
+   - A `given` step done by hand is ticked as a `when` step is (§3): its command, by its actor, in the test's tenant. A step that no place on any screen calls, such as an administrator's setup through the API only, says so and offers only "Run".
    - each `when` command says who acts and where: "**Rider** (Emma) in **Rider → Home**: `Book` — pickup *110 Congress Ave*, class *Comfort*". It names the actor, the app, the screen, the place and the test's values as hints;
    - `then` checks are listed under their step.
 3. **"Open the app as Rider"** opens the app in a new tab, signed in as that step's actor in the test's tenant, through the portal (plan 0035, P1). A test with several actors (a rider and a driver) gets a tab per actor. Each tab already keeps its own session.
@@ -41,7 +44,7 @@ Like any driver, the run uses a server in test mode (its own, or `--url`) and gi
 
 The engine knows each command that comes from an app: `POST /app/{app}/{screen}/{node}` names the place, and the caller and the tenant are known.
 
-1. **A `when` step is reached** when a command with the step's method, by the step's actor, succeeds in the test's tenant.
+1. **A step done by hand is reached**, a `given` or a `when` one, when a command with the step's method, by the step's actor, succeeds in the test's tenant.
    - The place it came from is shown. A different place from the one suggested is not an error.
    - **The values:** the step compares the arguments with the test's. If they differ, the step is ticked with a warning "done with other values", and its `then` checks run anyway.
 2. **`then` checks run by themselves** right after the step, through the test API:
@@ -50,7 +53,7 @@ The engine knows each command that comes from an app: `POST /app/{app}/{screen}/
 
    Each check gets its own mark. A failed one shows the expected and the actual value.
 3. **New entities keep the test's ids.** The runtime takes a created entity's id from the test, as the `web` driver already does (`window.__reasonr.target`). So `[r].Book(…)` creates the ride `r`, and the later steps about `r` find it.
-4. **Steps a person cannot do run by themselves** when the tester reaches them, with a "the system did it" mark:
+4. **Steps a person cannot do** are run by the system when the tester reaches them, in either mode, and get the mark "done by the system":
    - `clock(…)`, which moves the test's virtual clock;
    - the answers of external systems (`.as(matching)`);
    - `meanwhile`.
@@ -75,12 +78,13 @@ The checklist follows the engine live, over the same WebSocket notifications the
 | M2 | Different values entered | Tick with a warning; the `then` checks decide |
 | M3 | A saved list of tests | A run is made from names, files, `--affected` or ticks in the page. A list file in the project only if needed |
 | M4 | Steps through a place the test does not suggest | Allowed: the person may find another way, and the report names the place |
+| M5 | The run mode | "Everything up to `when`" by default, "step by step" by choice; a "Run" button on every step in both modes (the author's requirement of 2026-12-08). The report says which steps the system did and which the person did |
 
 ## 6. Stages
 
 | Stage | Result | Done when |
 |---|---|---|
-| T1. The driver | `--driver manual`: the given steps through the test API, waiting for each `when` command in the tenant, the `then` checks, the test's ids for new entities | A pilot booking test is clicked through in the Rider app and every step is ticked |
+| T1. The driver | `--driver manual`: both run modes; "Run" on any step through the test API; waiting for a step done by hand in the tenant; the `then` checks; the test's ids for new entities | A pilot booking test is clicked through in the Rider app and every step is ticked |
 | T2. The checklist | The page: the list, the steps with hints and live marks, "open the app as", the buttons and notes | A product engineer runs `--affected main` and checks the changed screens |
 | T3. Several actors and the system's steps | A tab per actor, `clock`, the answers of external systems | A ride from booking to the end with a rider and a driver in two tabs |
 | T4. The coordinator | Manual jobs in the queue of plan 0018, several testers, the report | Two testers share a run |
