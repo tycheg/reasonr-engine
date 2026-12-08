@@ -67,7 +67,7 @@ The checklist follows the engine live, over the same WebSocket notifications the
   - a test passes when all its steps and checks are ticked and the tester presses "pass";
   - a test fails if a check failed or the tester pressed "fail";
   - the tester's notes go into the report.
-- **The coordinator.** A run of several testers goes through the coordinator of plan 0018: a job is "a test × the manual driver", and a tester takes the next one. A run left unfinished keeps its results.
+- **One tester.** A run is one person's; several testers each run their own (the author's decision of 2026-12-08: no coordinator). `--notes` keeps the run's report as it goes, so a run left unfinished keeps its results.
 - **No coverage.** Manual runs do not count towards `--coverage`. They check the experience, not the logic.
 
 ## 5. Decisions to make
