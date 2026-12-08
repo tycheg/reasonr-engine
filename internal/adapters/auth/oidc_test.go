@@ -108,6 +108,16 @@ func TestOIDC(t *testing.T) {
 		}
 	}
 
+	// A service account's token (client_id): an external system, roles and no actor.
+	machine := &OIDC{Issuers: o.Issuers, Claims: Claims{FixedActor: "Keeper"}, Machine: "client_id", Now: o.Now, Catalog: o.Catalog}
+	tenant, c, err := machine.Authenticate(context.Background(), ParseAuthorization("Bearer "+r.token("acme", "acme", map[string]any{"client_id": "system-stripe"})), a)
+	if err != nil || tenant != "acme" || c.Subject.Kind != reasonr.KindNone || len(c.Roles) != 1 {
+		t.Fatalf("a service account: %q %+v %v", tenant, c, err)
+	}
+	if _, c, _ := machine.Authenticate(context.Background(), ParseAuthorization("Bearer "+r.token("acme", "acme", nil)), a); c.Subject.Kind != reasonr.KindID {
+		t.Fatalf("a person's token is a person's: %+v", c)
+	}
+
 	// A single issuer: the tenant comes from nowhere else, the default one.
 	single := &OIDC{Issuers: &Issuers{Pattern: r.issuer("acme")}, Claims: Claims{FixedActor: "Keeper"}, Now: o.Now, Catalog: o.Catalog}
 	if tenant, _, err := single.Authenticate(context.Background(), ParseAuthorization("Bearer "+r.token("acme", "acme", nil)), a); err != nil || tenant != port.DefaultTenant {

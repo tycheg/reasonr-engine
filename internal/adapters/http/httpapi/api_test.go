@@ -95,7 +95,8 @@ func newEnvWith(t *testing.T, m *reasonr.Model, allPublic bool) (*env, *wrapped)
 		"Test":   auth.Test{Catalog: programs},
 		"Bearer": &auth.JWT{Keys: auth.StaticKey{K: secret}, Claims: auth.Claims{ActorType: "typ", Tenant: "tid", AnyTenant: "*"}, Catalog: programs},
 	}
-	s := httpapi.New(x, ports.EdgeDeps{Auth: chain, Metrics: metrics}, httpapi.Options{LongPoll: true, Metrics: metrics.Handler(), AllPublic: allPublic, MCP: true})
+	s := httpapi.New(x, ports.EdgeDeps{Auth: chain, Metrics: metrics}, httpapi.Options{LongPoll: true, Metrics: metrics.Handler(), AllPublic: allPublic, MCP: true,
+		Issuers: []string{"https://sso.example.com/realms/{tenant}", "https://idp.example.com"}})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, k: k, metrics: metrics, x: x}, x

@@ -150,9 +150,13 @@ type OIDC struct {
 	Issuers  *Issuers
 	Audience string // "" — not checked
 	Claims   Claims // the actor and the roles; the tenant comes from the issuer
-	Leeway   time.Duration
-	Now      func() time.Time
-	Catalog  kind.Catalog
+	// Machine is the claim of a service account's token (Keycloak's
+	// client_id): such a caller is an external system with its roles, no
+	// actor; "" — every token is a person's.
+	Machine string
+	Leeway  time.Duration
+	Now     func() time.Time
+	Catalog kind.Catalog
 }
 
 var _ ports.Authenticator = (*OIDC)(nil)
@@ -167,6 +171,9 @@ func (o *OIDC) Authenticate(ctx context.Context, cred ports.Credentials, a *reas
 	id := j.identity(claims)
 	if p.Tenant != "" {
 		id.Tenant = p.Tenant
+	}
+	if o.Machine != "" && claims[o.Machine] != nil {
+		id.ActorType, id.ActorID = "", ""
 	}
 	c, err := id.Caller(o.Catalog, a)
 	return id.Tenant, c, err

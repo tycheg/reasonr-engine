@@ -62,3 +62,20 @@ func TestMCP(t *testing.T) {
 		t.Fatalf("a second order: %v", r)
 	}
 }
+
+// TestProtectedResource: the MCP resource metadata names the authorization
+// servers; an issuer per tenant ({tenant}, a realm per tenant) is that of
+// the tenant the request names, the default one else.
+func TestProtectedResource(t *testing.T) {
+	e, _ := newEnv(t)
+	for path, want := range map[string]string{
+		"/.well-known/oauth-protected-resource":             `["https://sso.example.com/realms/default","https://idp.example.com"]`,
+		"/.well-known/oauth-protected-resource?tenant=acme": `["https://sso.example.com/realms/acme","https://idp.example.com"]`,
+	} {
+		r := e.do("GET", path, "", "")
+		b, _ := json.Marshal(r.body["authorization_servers"])
+		if r.status != 200 || string(b) != want {
+			t.Errorf("%s: %d %s", path, r.status, b)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
+	"github.com/tycheg/reasonr-engine/port"
 )
 
 // The model's MCP server (RFC §31.3.2): the interface for AI agents working
@@ -259,9 +261,16 @@ func (s *Server) protectedResource(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil {
 		scheme = "http"
 	}
+	// An issuer per tenant ({tenant}, a realm per tenant) is the tenant's
+	// the request names: ?tenant= or X-Reasonr-Tenant, the default one else.
+	tenant := cmp.Or(r.URL.Query().Get("tenant"), r.Header.Get("X-Reasonr-Tenant"), string(port.DefaultTenant))
+	servers := make([]string, len(s.opts.Issuers))
+	for i, iss := range s.opts.Issuers {
+		servers[i] = strings.Replace(iss, "{tenant}", tenant, 1)
+	}
 	b, _ := json.Marshal(map[string]any{
 		"resource":                 scheme + "://" + r.Host + "/mcp",
-		"authorization_servers":    append([]string{}, s.opts.Issuers...),
+		"authorization_servers":    servers,
 		"bearer_methods_supported": []string{"header"},
 	})
 	writeJSON(w, http.StatusOK, b)
