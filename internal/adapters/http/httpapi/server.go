@@ -72,6 +72,15 @@ type Options struct {
 	Handlers map[string]func(x kind.Executor, deps ports.EdgeDeps) http.Handler
 	// Live serves live queries (compiler plan 0027); Live.Changes nil — not.
 	Live Live
+	// Sessions turn a browser's session cookie into credentials (the
+	// engine as BFF, reasonr-auth plan 0035); nil — no sessions.
+	Sessions Sessions
+}
+
+// Sessions give a request with a session cookie and no credentials of its
+// own the session's Authorization; they may renew the cookie on w.
+type Sessions interface {
+	Authorize(w http.ResponseWriter, r *http.Request)
 }
 
 // TimeOffsetHeader is the scenario clock offset: "-30d", "+20s".
@@ -179,6 +188,12 @@ func (s *Server) Handler() http.Handler {
 	}
 	for pattern, f := range s.opts.Handlers {
 		mux.Handle(pattern, f(s.x, s.deps))
+	}
+	if sess := s.opts.Sessions; sess != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess.Authorize(w, r)
+			mux.ServeHTTP(w, r)
+		})
 	}
 	return mux
 }

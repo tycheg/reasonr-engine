@@ -7,7 +7,9 @@ package builtin
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -21,6 +23,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/adapters/http/appapi"
 	"github.com/tycheg/reasonr-engine/internal/adapters/http/httpapi"
 	"github.com/tycheg/reasonr-engine/internal/adapters/http/integration"
+	"github.com/tycheg/reasonr-engine/internal/adapters/http/session"
 	"github.com/tycheg/reasonr-engine/internal/adapters/memory"
 	"github.com/tycheg/reasonr-engine/internal/bus"
 	_ "github.com/tycheg/reasonr-engine/internal/codecs" // the built-in json
@@ -59,6 +62,7 @@ func init() {
 	registry.RegisterKMS("local", localKMS)
 	registry.RegisterListener("http", httpListener)
 	registry.RegisterAuth("jwt", jwtAuth)
+	registry.RegisterAuth("oidc", oidcAuth)
 	registry.RegisterAuth("keys", keysAuth)
 	registry.RegisterIntegration("http", func(n *config.Node, d registry.Deps) (ports.Transport, error) {
 		if err := n.Only("type", "url", "timeout", "codec"); err != nil {
@@ -208,6 +212,17 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 			return app.Handler()
 		}
 		opts.Handlers = map[string]func(kind.Executor, ports.EdgeDeps) http.Handler{"/app/": handler, "/ui/": handler}
+		sess, err := sessions(n.Get("ui").Get("auth").Get("session"), d)
+		if err != nil {
+			return nil, err
+		}
+		if sess != nil { // the engine signs people in (BFF): /auth/… and the session cookie
+			opts.Sessions = sess
+			opts.Handlers["/auth/"] = func(_ kind.Executor, deps ports.EdgeDeps) http.Handler {
+				sess.OIDC = findOIDC(deps.Auth)
+				return sess.Handler()
+			}
+		}
 	}
 	return &httpapi.Listener{Options: opts}, nil
 }
@@ -263,9 +278,10 @@ func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
 	if a == nil {
 		return opts, nil
 	}
-	if err := a.Only("oidc"); err != nil {
+	if err := a.Only("oidc", "session"); err != nil {
 		return opts, err
 	}
+	opts.Session = a.Get("session") != nil
 	o := a.Get("oidc")
 	if o == nil {
 		return opts, nil
@@ -288,6 +304,71 @@ func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
 	}
 	opts.OIDC = oidc
 	return opts, nil
+}
+
+// sessions reads ingress[].ui.auth.session: the engine signs people in
+// through the oidc authentication's provider and keeps their tokens
+// (reasonr-auth plan 0035, D2). public is the engine's address as
+// browsers see it; key (key_env) encrypts the cookies, 32 bytes in base64,
+// random in test mode. The engine's key (integrations.auth, in test mode
+// one made at startup) authenticates it to the provider.
+func sessions(n *config.Node, d registry.Deps) (*session.Sessions, error) {
+	if n == nil {
+		return nil, nil
+	}
+	if err := n.Only("public", "key", "key_env"); err != nil {
+		return nil, err
+	}
+	s := &session.Sessions{Log: d.Logger}
+	var err error
+	if s.Public, err = n.String("public", ""); err != nil {
+		return nil, err
+	}
+	if s.Public == "" {
+		return nil, fmt.Errorf("ui.auth.session: public (the engine's address as browsers see it) is needed")
+	}
+	key, err := secret(n, "key")
+	if err != nil {
+		return nil, fmt.Errorf("ui.auth.session: %w", err)
+	}
+	switch {
+	case key != "":
+		if s.Key, err = base64.StdEncoding.DecodeString(key); err != nil || len(s.Key) != 32 {
+			return nil, fmt.Errorf("ui.auth.session: key: 32 bytes in base64")
+		}
+	case d.Test:
+		s.Key = make([]byte, 32)
+		_, _ = rand.Read(s.Key)
+	default:
+		return nil, fmt.Errorf("ui.auth.session: key or key_env is needed")
+	}
+	cs, ok := d.Signer.(session.ClientSigner)
+	if !ok {
+		return nil, fmt.Errorf("ui.auth.session: the engine's key is needed (integrations.auth)")
+	}
+	s.Signer = cs
+	return s, nil
+}
+
+// findOIDC is the oidc authentication among the engine's.
+func findOIDC(a ports.Authenticator) *auth.OIDC {
+	switch x := a.(type) {
+	case *auth.OIDC:
+		return x
+	case auth.Chain:
+		for _, au := range x {
+			if o := findOIDC(au); o != nil {
+				return o
+			}
+		}
+	case auth.Either:
+		for _, au := range x {
+			if o := findOIDC(au); o != nil {
+				return o
+			}
+		}
+	}
+	return nil
 }
 
 // secret reads the value key or the environment variable key_env.
@@ -414,6 +495,41 @@ func jwtAuth(n *config.Node, d registry.Deps) (string, ports.Authenticator, erro
 		return "", nil, err
 	}
 	return "Bearer", j, nil
+}
+
+// oidcAuth is people's sign-in through an OpenID Connect provider
+// (reasonr-auth plan 0035): issuer, with {tenant} for an issuer per tenant
+// (a Keycloak realm per tenant); the keys from the issuer's discovery.
+func oidcAuth(n *config.Node, d registry.Deps) (string, ports.Authenticator, error) {
+	if err := n.Only("type", "issuer", "audience", "leeway", "actor", "roles"); err != nil {
+		return "", nil, err
+	}
+	o := &auth.OIDC{Catalog: d.Catalog, Issuers: &auth.Issuers{}}
+	var err error
+	if o.Issuers.Pattern, err = n.String("issuer", ""); err != nil {
+		return "", nil, err
+	}
+	if o.Issuers.Pattern == "" || strings.Count(o.Issuers.Pattern, "{tenant}") > 1 {
+		return "", nil, fmt.Errorf("oidc: issuer is needed, with {tenant} at most once")
+	}
+	if o.Audience, err = n.String("audience", ""); err != nil {
+		return "", nil, err
+	}
+	if o.Leeway, err = n.Duration("leeway", 0); err != nil {
+		return "", nil, err
+	}
+	if o.Claims.Actor, err = claim(n, "actor", "sub"); err != nil {
+		return "", nil, err
+	}
+	if a := n.Get("actor"); a != nil {
+		if o.Claims.FixedActor, err = a.String("type", ""); err != nil {
+			return "", nil, err
+		}
+	}
+	if o.Claims.Roles, err = claim(n, "roles", "roles"); err != nil {
+		return "", nil, err
+	}
+	return "Bearer", o, nil
 }
 
 func keysAuth(n *config.Node, d registry.Deps) (string, ports.Authenticator, error) {

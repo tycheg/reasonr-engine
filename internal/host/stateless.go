@@ -325,7 +325,14 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 		if err != nil {
 			return nil, fmt.Errorf("auth %s: %w", config.Type(n), err)
 		}
-		chain[scheme] = a
+		switch prev := chain[scheme].(type) { // jwt and oidc both take Bearer
+		case nil:
+			chain[scheme] = a
+		case auth.Either:
+			chain[scheme] = append(prev, a)
+		default:
+			chain[scheme] = auth.Either{prev, a}
+		}
 	}
 	switch {
 	case opts.Test:

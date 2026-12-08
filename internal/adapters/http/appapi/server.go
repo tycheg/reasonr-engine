@@ -57,6 +57,9 @@ type Options struct {
 	Proxy string
 	// OIDC is sign-in through OIDC (ingress.ui.auth.oidc); nil — not configured.
 	OIDC *OIDC
+	// Session: the engine signs people in and keeps their session
+	// (ingress.ui.auth.session, /auth/…): the runtime goes to /auth/login.
+	Session bool
 	// Map is the tile source of Map primitives (ingress.ui.map, plan 0033);
 	// nil — OpenStreetMap's tiles (DefaultMap).
 	Map *reasonr.MapTiles
@@ -140,11 +143,12 @@ func (s *Server) Handler() http.Handler {
 // act as others.
 func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
 	body := struct {
-		Test   bool     `json:"test,omitempty"`
-		OIDC   *OIDC    `json:"oidc,omitempty"`
-		Portal bool     `json:"portal,omitempty"`
-		Demo   []string `json:"demo,omitempty"` // the demo tenants: the test sign-in works there
-	}{Test: s.opts.Test, OIDC: s.opts.OIDC, Portal: s.opts.Test || len(s.opts.Demo) > 0 || s.impersonator != nil}
+		Test    bool     `json:"test,omitempty"`
+		OIDC    *OIDC    `json:"oidc,omitempty"`
+		Session bool     `json:"session,omitempty"`
+		Portal  bool     `json:"portal,omitempty"`
+		Demo    []string `json:"demo,omitempty"` // the demo tenants: the test sign-in works there
+	}{Test: s.opts.Test, OIDC: s.opts.OIDC, Session: s.opts.Session, Portal: s.opts.Test || len(s.opts.Demo) > 0 || s.impersonator != nil}
 	for t := range s.opts.Demo {
 		body.Demo = append(body.Demo, t)
 	}

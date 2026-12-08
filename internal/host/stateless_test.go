@@ -61,7 +61,7 @@ func TestBuildErrors(t *testing.T) {
 		{"stores:\n  main: { type: memory }\n  views: { type: memory }\nstate: main\nprojections:\n  Nope: views\n", programs(t),
 			"projections.Nope: no such projection"},
 		{"notifications:\n  hub: { type: redis }\n", programs(t), `notification hub "redis" is not in the build`},
-		{"auth: { type: oauth }\n", programs(t), `authentication "oauth" is not in the build (available: jwt, keys)`},
+		{"auth: { type: oauth }\n", programs(t), `authentication "oauth" is not in the build (available: jwt, keys, oidc)`},
 		{"auth: { type: jwt }\n", programs(t), "set secret"},
 		{"ingress: [{ type: grpc }]\n", programs(t), `transport "grpc" is not in the build`},
 		{"ingress: [{ type: http, codec: protobuf }]\n", programs(t), "codec"},

@@ -80,6 +80,35 @@ func (s *Signer) Token(system string, tenant port.Tenant, id string) (string, er
 	})
 }
 
+// Assertion signs the engine's client assertion to an OpenID Connect
+// provider (private_key_jwt, RFC 7523): the engine signs people in as
+// client client, and the provider checks the signature by the engine's
+// JWKS, so no secret is shared (reasonr-auth plan 0035). aud is the
+// provider's token endpoint.
+func (s *Signer) Assertion(client, aud string) (string, error) {
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	var jti [16]byte
+	if _, err := rand.Read(jti[:]); err != nil {
+		return "", err
+	}
+	claims := map[string]any{"iss": client, "sub": client, "aud": aud, "jti": base64.RawURLEncoding.EncodeToString(jti[:]),
+		"iat": now.Unix(), "exp": now.Add(time.Minute).Unix()}
+	return SignWith("ES256", s.kid(), claims, func(signed []byte) ([]byte, error) {
+		digest := sha256.Sum256(signed)
+		r, sv, err := ecdsa.Sign(rand.Reader, s.Key, digest[:])
+		if err != nil {
+			return nil, err
+		}
+		sig := make([]byte, 64)
+		r.FillBytes(sig[:32])
+		sv.FillBytes(sig[32:])
+		return sig, nil
+	})
+}
+
 func (s *Signer) kid() string {
 	if s.Kid != "" {
 		return s.Kid
