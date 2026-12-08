@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Basis** | [Roadmap](https://github.com/tycheg/reasonr-compiler/blob/main/docs/roadmap.md), item 43. The author's requirements of 2026-12-08:<ul><li>a list of tests to check by hand, made by hand or from a commit or a diff;</li><li>the list opens in its own tab; a test is chosen; its steps are shown with check marks;</li><li>the app opens in another tab, and the tester (a product engineer) clicks the test through by hand;</li><li>each step gets its check mark as the tester reaches it;</li><li>the goal is that a person checks the real UX.</li></ul> |
-| **Status** | T1–T3 done 2026-12-08; T4 not started (§7) |
+| **Status** | Done 2026-12-08 (§7); the coordinator of several testers is dropped |
 | **Branch** | `plan-0036` in reasonr-engine and reasonr-web |
 
 ---
@@ -87,7 +87,7 @@ The checklist follows the engine live, over the same WebSocket notifications the
 | T1. The driver | `--driver manual`: both run modes; "Run" on any step through the test API; waiting for a step done by hand in the tenant; the `then` checks; the test's ids for new entities | A pilot booking test is clicked through in the Rider app and every step is ticked |
 | T2. The checklist | The page: the list, the steps with hints and live marks, "open the app as", the buttons and notes | A product engineer runs `--affected main` and checks the changed screens |
 | T3. Several actors and the system's steps | A tab per actor, `clock`, the answers of external systems | A ride from booking to the end with a rider and a driver in two tabs |
-| T4. The coordinator | Manual jobs in the queue of plan 0018, several testers, the report | Two testers share a run |
+| T4. The report | The tester's comment on any step and note on the test go to the report; a Markdown report of the run after each test (the author's decision of 2026-12-08: no coordinator of several testers) | A run's notes have every verdict, comment and step |
 
 ## 7. Progress
 
@@ -96,7 +96,7 @@ The checklist follows the engine live, over the same WebSocket notifications the
 | T1. The driver | Done 2026-12-08. `reasonrd test --driver manual [--mode given\|steps] [--checklist addr]`. The test mode server keeps the commands places send in a tenant (`internal/testwatch`; `GET /_test/{tenant}/commands?from=&wait=`, a long poll) and the identifiers a test chose for its create commands (`POST /_test/{tenant}/targets`): a person's create in the app takes the test's id. A step done by hand is ticked when its method comes from its actor (and on its target); its answer — errors, the notifications to the initiator, then those to others and the external requests — is the step's result, and different values give the warning. "Run" does a step through the test API. The then checks, `clock`, external systems' answers, fakes' setup and `meanwhile` are the system's. The runner tells the run its test before the run (`testrun.ManualRun.Begin`) and takes the tester's verdict and note after (`End`); the report says who did each step and where. A run is one test at a time, and Ctrl-C ends it. `TestManual` (internal/server) does a given step through an app's place and has the system Run the when step; the pilot's "A rider changes the profile" was clicked through the rider app in a browser |
 | T2. The checklist | Done 2026-12-08: the run's tests as it reaches them, the steps with their actor, app, screen, values and title, live marks, the mode, Run, "Open <app> as <actor>" — the app's screen opens signed in through `#test=…` in the address (reasonr-web runtime), the verdict with a note |
 | T3. Several actors and the system's steps | Done 2026-12-08: each step has its own "Open … as" link, so each actor gets a tab; the system's steps as in T1 |
-| T4. The coordinator | Not started |
+| T4. The report | Done 2026-12-08: a comment on any step in the checklist (Comment) and the note at the verdict; both in the text and JSON reports; `--notes run.md` writes the run's Markdown report after each test — the verdicts, the failed checks, the notes, who did each step and where, the warnings and the comments — so a run left unfinished keeps what was done. `TestManual` comments on a step and checks the notes; `TestNotes` the format. The coordinator of several testers is not needed (the author, 2026-12-08) |
 
 ### Deviations
 

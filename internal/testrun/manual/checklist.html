@@ -39,6 +39,8 @@
   .step code { font-size: 12px; background: var(--card); padding: 1px 4px; border-radius: 4px; }
   .links a { margin-right: 10px; color: var(--accent); }
   .fail { color: var(--bad); }
+  .comment { font-size: 13px; border-left: 3px solid var(--accent); padding-left: 8px; margin-top: 4px; white-space: pre-wrap; }
+  button.link { border: 0; background: none; padding: 2px 0; color: var(--accent); font-size: 13px; }
   .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--card); margin: 12px 0; }
   textarea { width: 100%; min-height: 64px; font: inherit; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
   .empty { color: var(--muted); padding: 24px 0; }
@@ -59,6 +61,7 @@
 "use strict";
 const icons = { pending: "○", waiting: "◔", running: "▶", verdict: "?", passed: "✓", failed: "✗", skipped: "–" };
 let version = -1, state = null, note = "";
+const editing = {}; // the steps whose comment the tester is writing
 
 const post = (path, body) => fetch("/_manual/" + path, { method: "POST", body: JSON.stringify(body || {}) })
   .then((r) => { if (!r.ok) r.text().then((t) => alert(t)); });
@@ -95,6 +98,19 @@ function stepView(s, waiting) {
   const run = s.kind === "command" && s.status !== "done" && !(s.system)
     ? el("button", { disabled: !waiting, onclick: () => post("run", { step: s.n }), "aria-label": "Run step " + s.n + " by the system" }, "Run")
     : el("span");
+  // The tester's comment on the step goes to the report.
+  const canComment = state.phase === "running" || state.phase === "verdict";
+  if (editing[s.n] !== undefined) {
+    const ta = el("textarea", { "aria-label": "A comment on step " + s.n, placeholder: "What you noticed on this step…",
+      oninput: (e) => { editing[s.n] = e.target.value; } });
+    ta.value = editing[s.n];
+    kids.push(ta, el("div", { class: "bar" },
+      el("button", { class: "primary", onclick: () => { post("comment", { step: s.n, note: editing[s.n] }); delete editing[s.n]; version = -1; } }, "Save comment"),
+      el("button", { onclick: () => { delete editing[s.n]; version = -1; render(); } }, "Cancel")));
+  } else {
+    if (s.comment) kids.push(el("div", { class: "comment" }, "Comment: " + s.comment));
+    if (canComment) kids.push(el("div", {}, el("button", { class: "link", onclick: () => { editing[s.n] = s.comment || ""; render(); } }, s.comment ? "Edit comment" : "Comment")));
+  }
   return el("li", { class: "step " + s.status }, el("span", { class: "mark", "aria-hidden": "true" }, mark), el("div", {}, kids), run);
 }
 
@@ -141,7 +157,7 @@ function render() {
         el("button", { onclick: () => { post("verdict", { failed: true, note }); note = ""; } }, "Fail"))));
   }
   const focused = document.activeElement && document.activeElement.tagName === "TEXTAREA";
-  if (!focused) box.replaceChildren(...kids);
+  if (!focused || !box.contains(document.activeElement)) box.replaceChildren(...kids);
 }
 
 async function poll() {

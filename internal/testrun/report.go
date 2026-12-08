@@ -158,6 +158,9 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 					line += " (" + st.Warning + ")"
 				}
 				fmt.Fprintln(&b, line)
+				if st.Comment != "" {
+					fmt.Fprintf(&b, "        the tester: %s\n", st.Comment)
+				}
 			}
 		}
 	}

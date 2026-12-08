@@ -44,9 +44,11 @@ const (
 
 // Engine is the --driver manual driver of reasonrd test (kind.TestDriver).
 type Engine struct {
-	addr string
-	mode string
-	out  io.Writer
+	addr  string
+	mode  string
+	notes string
+	out   io.Writer
+	done  []noted // the tests the tester finished, for --notes
 
 	mu    sync.Mutex
 	board *board
@@ -62,6 +64,7 @@ func (e *Engine) Name() string { return "manual" }
 
 func (e *Engine) Flags(fl *flag.FlagSet) {
 	fl.StringVar(&e.addr, "checklist", "127.0.0.1:7357", "--driver manual: the address of the checklist page")
+	fl.StringVar(&e.notes, "notes", "", "--driver manual: write the run's report with the tester's verdicts and comments to this Markdown file, after each test")
 	fl.StringVar(&e.mode, "mode", ModeGiven, "--driver manual: given — the system runs the given steps; steps — nothing runs by itself")
 }
 
@@ -101,7 +104,7 @@ func (e *Engine) Model(ctx context.Context, m *reasonr.Model, model, url string,
 		if err != nil {
 			return nil, nil, err
 		}
-		r := &run{b: e.board, m: m, s: m.Schema(), url: strings.TrimRight(url, "/"), h: h, open: open}
+		r := &run{e: e, b: e.board, m: m, s: m.Schema(), url: strings.TrimRight(url, "/"), h: h, open: open}
 		return r, func() { _ = h.Close(context.WithoutCancel(ctx)) }, nil
 	}}, nil
 }
@@ -135,6 +138,7 @@ func (e *Engine) Close() {
 
 // run is the driver of one test run (reasonr.Driver and testrun.ManualRun).
 type run struct {
+	e    *Engine
 	b    *board
 	m    *reasonr.Model
 	s    *reasonr.Schema
@@ -145,7 +149,6 @@ type run struct {
 	section reasonr.Section
 	k       int // the step number
 	seen    int // the journal's entries read
-	steps   []testrun.ManualStep
 }
 
 var (
@@ -164,7 +167,11 @@ func (r *run) Begin(ctx context.Context, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return r.b.begin(ctx, name, steps, says)
+	skip, err := r.b.begin(ctx, name, steps, says)
+	if skip {
+		r.e.wrote(r.b.model(), name, false, nil, &testrun.Manual{Skipped: true})
+	}
+	return skip, err
 }
 
 // preview runs the test through the test API, recording its steps.
@@ -192,7 +199,9 @@ func (r *run) End(ctx context.Context, failures []string) (bool, *testrun.Manual
 	if err != nil {
 		return false, nil, err
 	}
-	return failed, &testrun.Manual{Note: note, Steps: r.steps}, nil
+	out := &testrun.Manual{Note: note, Steps: r.b.report()}
+	r.e.wrote(r.b.model(), r.b.current(), failed, failures, out)
+	return failed, out, nil
 }
 
 func (r *run) Section(s reasonr.Section) { r.section = s }
@@ -227,7 +236,6 @@ func (r *run) Advance(ctx context.Context, d time.Duration) (*reasonr.Step, erro
 	v := r.next(&step{Section: r.section.String(), Kind: "clock", Method: "clock(+" + short(d) + ")", System: true})
 	st, err := r.h.Advance(ctx, d)
 	r.b.done(v.N, "system", "", "")
-	r.record(v, "system", "", "")
 	return st, err
 }
 
@@ -240,7 +248,6 @@ func (r *run) Hold(ctx context.Context, call reasonr.CommandCall) (reasonr.Held,
 	v := r.next(r.commandStep(call, true))
 	held, err := hd.Hold(ctx, call)
 	r.b.done(v.N, "system", "", "")
-	r.record(v, "system", "", "")
 	return held, err
 }
 
@@ -254,7 +261,6 @@ func (r *run) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.S
 	bySystem := func() (*reasonr.Step, error) {
 		st, err := r.h.Command(ctx, call)
 		r.b.done(v.N, "system", "", "")
-		r.record(v, "system", "", "")
 		return st, err
 	}
 	if v.System || r.section == reasonr.Given && r.b.mode() == ModeGiven {
@@ -327,16 +333,10 @@ func (r *run) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.S
 				warn := differs(args, e.Args)
 				place := e.App + "." + e.Screen + ":" + ti.Name + "." + mi.Name
 				r.b.done(v.N, "person", place, warn)
-				r.record(v, "person", place, warn)
 				return st, nil
 			}
 		}
 	}
-}
-
-// record keeps a step for the report.
-func (r *run) record(v *step, by, place, warn string) {
-	r.steps = append(r.steps, testrun.ManualStep{Section: v.Section, Step: v.Method, By: by, Place: place, Warning: warn})
 }
 
 // system reports whether only the system does a command: an external

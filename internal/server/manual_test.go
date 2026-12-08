@@ -108,10 +108,11 @@ func TestManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	notes := filepath.Join(dir, "notes.md")
 	var out, errOut bytes.Buffer
 	exit := make(chan int, 1)
 	go func() {
-		exit <- testCommand([]string{"--driver", "manual", "--checklist", addr, "--mode", "steps", dir}, &out, &errOut)
+		exit <- testCommand([]string{"--driver", "manual", "--checklist", addr, "--mode", "steps", "--notes", notes, dir}, &out, &errOut)
 	}()
 	board := "http://" + addr + "/_manual/"
 	type stepState struct {
@@ -196,6 +197,7 @@ func TestManual(t *testing.T) {
 	if len(st.Failures) != 0 || st.Steps[1].By != "system" || st.Steps[2].Status != "done" {
 		t.Fatalf("the run: %+v", st)
 	}
+	post("comment", `{"step":1,"note":"the Add button is far from the list"}`)
 	post("verdict", `{"failed":false,"note":"the form is fine"}`)
 
 	select {
@@ -207,9 +209,20 @@ func TestManual(t *testing.T) {
 		t.Fatal("the run did not end")
 	}
 	for _, want := range []string{"--- PASS: A customer adds a box and renames it", "the tester: the form is fine",
-		"given Box.Add — by the person at Shop.Boxes:Box.Add", "when Box.Rename — by the system"} {
+		"given Box.Add — by the person at Shop.Boxes:Box.Add", "when Box.Rename — by the system",
+		"the tester: the Add button is far from the list"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the report has no %q:\n%s", want, out.String())
+		}
+	}
+	md, err := os.ReadFile(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"1 passed, 0 failed, 0 skipped.", "| A customer adds a box and renames it | base | passed | the form is fine |",
+		"- given `Box.Add` — by the person at `Shop.Boxes:Box.Add`", "  > the Add button is far from the list", "- then `check Box.Details` — by the system"} {
+		if !strings.Contains(string(md), want) {
+			t.Errorf("the notes have no %q:\n%s", want, md)
 		}
 	}
 }

@@ -116,7 +116,7 @@ type Test struct {
 type Manual struct {
 	// Skipped: the tester skipped the test.
 	Skipped bool `json:"skipped,omitempty"`
-	// Note is the tester's note on the experience.
+	// Note is the tester's note on the test: the experience as a whole.
 	Note string `json:"note,omitempty"`
 	// Steps say who did each step: a person or the system.
 	Steps []ManualStep `json:"steps,omitempty"`
@@ -129,6 +129,7 @@ type ManualStep struct {
 	By      string `json:"by"`                // person or system
 	Place   string `json:"place,omitempty"`   // the place a person used: Rider.Home:Ride.Request
 	Warning string `json:"warning,omitempty"` // done with other values
+	Comment string `json:"comment,omitempty"` // the tester's comment on the step
 }
 
 // ManualRun is a driver run a person drives (--driver manual): the

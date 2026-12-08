@@ -5,8 +5,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 
+	"github.com/tycheg/reasonr-engine/internal/testrun"
 	"github.com/tycheg/reasonr-engine/internal/testwatch"
 )
 
@@ -36,6 +38,8 @@ type step struct {
 	Place   string   `json:"place,omitempty"`
 	Warning string   `json:"warning,omitempty"`
 	Others  []string `json:"others,omitempty"` // what the person did meanwhile
+	// Comment is the tester's comment on the step, for the report.
+	Comment string `json:"comment,omitempty"`
 }
 
 // place is where a person does a step: an app's screen and the place.
@@ -264,6 +268,7 @@ func (b *board) end(ctx context.Context, failures []string) (bool, string, error
 //	POST /_manual/skip
 //	POST /_manual/run        {"step": n}
 //	POST /_manual/mode       {"mode": …}
+//	POST /_manual/comment    {"step": n, "note": "…"}
 //	POST /_manual/verdict    {"failed": bool, "note": "…"}
 func (b *board) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -360,6 +365,18 @@ func (b *board) handler() http.Handler {
 		}
 		return true
 	}))
+	mux.HandleFunc("POST /_manual/comment", action(func(w http.ResponseWriter, body request) bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		s := b.step(body.Step)
+		if s == nil || b.st.Phase != "running" && b.st.Phase != "verdict" {
+			http.Error(w, "no such step of the test now", http.StatusConflict)
+			return false
+		}
+		s.Comment = strings.TrimSpace(body.Note)
+		b.changed()
+		return true
+	}))
 	mux.HandleFunc("POST /_manual/verdict", action(func(w http.ResponseWriter, body request) bool {
 		v := verdict{failed: body.Failed, note: body.Note}
 		return offer(w, func() bool {
@@ -372,4 +389,40 @@ func (b *board) handler() http.Handler {
 		})
 	}))
 	return mux
+}
+
+// report is the current test's steps for the report: those done, and those
+// the tester commented on.
+func (b *board) report() []testrun.ManualStep {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []testrun.ManualStep
+	for _, s := range b.st.Steps {
+		if s.Status != "done" && s.Comment == "" {
+			continue
+		}
+		name := s.Method
+		if s.Kind == "query" {
+			name = "check " + s.Method
+		}
+		by := s.By
+		if s.Status != "done" {
+			by = "nobody"
+		}
+		out = append(out, testrun.ManualStep{Section: s.Section, Step: name, By: by, Place: s.Place, Warning: s.Warning, Comment: s.Comment})
+	}
+	return out
+}
+
+// model and current are the run's model and the test it shows.
+func (b *board) model() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.st.Model
+}
+
+func (b *board) current() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.st.Current
 }
