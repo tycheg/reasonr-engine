@@ -109,6 +109,23 @@ func (s *Signer) Assertion(client, aud string) (string, error) {
 	})
 }
 
+// Sign signs claims with the engine's key (ES256): the ID tokens of the
+// engine's phone sign-in, which the identity provider brokers to
+// (reasonr-auth plan 0035, §4.9).
+func (s *Signer) Sign(claims map[string]any) (string, error) {
+	return SignWith("ES256", s.kid(), claims, func(signed []byte) ([]byte, error) {
+		digest := sha256.Sum256(signed)
+		r, sv, err := ecdsa.Sign(rand.Reader, s.Key, digest[:])
+		if err != nil {
+			return nil, err
+		}
+		sig := make([]byte, 64)
+		r.FillBytes(sig[:32])
+		sv.FillBytes(sig[32:])
+		return sig, nil
+	})
+}
+
 func (s *Signer) kid() string {
 	if s.Kid != "" {
 		return s.Kid

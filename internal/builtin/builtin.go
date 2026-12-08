@@ -324,7 +324,7 @@ func sessions(n *config.Node, d registry.Deps) (*session.Sessions, error) {
 	if n == nil {
 		return nil, nil
 	}
-	if err := n.Only("public", "key", "key_env", "signed_in"); err != nil {
+	if err := n.Only("public", "key", "key_env", "signed_in", "phone"); err != nil {
 		return nil, err
 	}
 	s := &session.Sessions{Log: d.Logger}
@@ -355,7 +355,57 @@ func sessions(n *config.Node, d registry.Deps) (*session.Sessions, error) {
 		return nil, fmt.Errorf("ui.auth.session: the engine's key is needed (integrations.auth)")
 	}
 	s.Signer = cs
+	if p := n.Get("phone"); p != nil {
+		if s.Phone, err = phoneSignIn(p, d); err != nil {
+			return nil, fmt.Errorf("ui.auth.session.phone: %w", err)
+		}
+	}
 	return s, nil
+}
+
+// phoneSignIn reads ui.auth.session.phone: the sign-in by phone on the
+// app's own screens (reasonr-auth plan 0035, §4.9). client is the identity
+// provider's client id (keycloak); verify is the SMS verification service:
+// twilio (account_env, token_env, service), or in test mode none — the
+// code is 000000.
+func phoneSignIn(n *config.Node, d registry.Deps) (*session.Phone, error) {
+	if err := n.Only("client", "verify"); err != nil {
+		return nil, err
+	}
+	p := &session.Phone{}
+	var err error
+	if p.Client, err = n.String("client", "keycloak"); err != nil {
+		return nil, err
+	}
+	v := n.Get("verify")
+	switch typ := config.Type(v); {
+	case v == nil && d.Test, typ == "test" && d.Test:
+		p.Verifier = session.TestVerifier{Log: d.Logger}
+	case typ == "twilio":
+		if err := v.Only("type", "account", "account_env", "token", "token_env", "service", "url"); err != nil {
+			return nil, err
+		}
+		t := &session.TwilioVerify{}
+		if t.Account, err = secret(v, "account"); err != nil {
+			return nil, err
+		}
+		if t.Token, err = secret(v, "token"); err != nil {
+			return nil, err
+		}
+		if t.Service, err = v.String("service", ""); err != nil {
+			return nil, err
+		}
+		if t.URL, err = v.String("url", ""); err != nil {
+			return nil, err
+		}
+		if t.Account == "" || t.Token == "" || t.Service == "" {
+			return nil, fmt.Errorf("verify twilio: account, token and service are needed")
+		}
+		p.Verifier = t
+	default:
+		return nil, fmt.Errorf("verify: twilio, or test in test mode")
+	}
+	return p, nil
 }
 
 // findOIDC is the oidc authentication among the engine's.

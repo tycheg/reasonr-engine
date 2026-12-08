@@ -66,6 +66,9 @@ type Sessions struct {
 	// claims (SignedIn: the model learns the profile); its error is only
 	// logged. nil — nothing.
 	OnSignIn func(ctx context.Context, token string, claims map[string]any) error
+	// Phone is the sign-in by phone on the app's own screens, which the
+	// identity provider brokers to (/auth/phone/…); nil — none.
+	Phone *Phone
 
 	aead    cipher.AEAD
 	once    sync.Once
@@ -73,6 +76,7 @@ type Sessions struct {
 	tokens  map[string]cached    // access tokens by the refresh token's hash
 	revoked map[string]time.Time // sessions the provider ended (back-channel logout), by sid
 	flights map[string]*flight   // refreshes under way
+	used    map[string]time.Time // the phone sign-in's codes used, until they expire
 }
 
 type cached struct {
@@ -156,6 +160,7 @@ func (s *Sessions) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/me", s.me)
 	mux.HandleFunc("GET /auth/logout", s.logout)
 	mux.HandleFunc("POST /auth/backchannel-logout", s.backchannel)
+	s.phoneRoutes(mux) // they answer 404 without Phone
 	return mux
 }
 
