@@ -238,7 +238,7 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 // uiOptions reads ingress[].ui: the runtime build directory and OIDC
 // sign-in (RFC §22).
 func uiOptions(n *config.Node, d registry.Deps) (appapi.Options, error) {
-	opts := appapi.Options{Catalog: d.UI, Test: d.Test, Demo: d.Demo, FileLinks: d.FileLinks, Receipts: d.Test}
+	opts := appapi.Options{Catalog: d.UI, Test: d.Test, Demo: d.Demo, FileLinks: d.FileLinks, Receipts: d.Test, Watch: d.Watch}
 	opts.Reader, _ = d.State.(kind.Reader) // the sign-in portal lists actors
 	if n == nil {
 		return opts, nil

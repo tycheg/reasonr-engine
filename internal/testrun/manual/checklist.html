@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual tests</title>
+<style>
+  :root { --bg: #fff; --fg: #16181d; --muted: #6b7280; --line: #e5e7eb; --card: #f8f9fb; --accent: #2457d6; --ok: #15803d; --bad: #b91c1c; --warn: #b45309; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --fg: #e8eaee; --muted: #9aa1ad; --line: #2a2e36; --card: #181b21; --accent: #7aa2ff; --ok: #4ade80; --bad: #f87171; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .muted { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(200px, 280px) 1fr; min-height: calc(100vh - 50px); }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  nav { border-right: 1px solid var(--line); padding: 8px; overflow: auto; position: sticky; top: 0; max-height: calc(100vh - 50px); }
+  nav li { list-style: none; padding: 6px 8px; border-radius: 6px; display: flex; gap: 8px; }
+  nav li.current { background: var(--card); font-weight: 600; }
+  nav ul { margin: 0; padding: 0; }
+  section { padding: 16px; max-width: 920px; }
+  h2 { font-size: 18px; margin: 0 0 8px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 16px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sec { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  ol { margin: 0; padding: 0; }
+  .step { list-style: none; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; background: var(--bg); }
+  .step.waiting { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .step .mark { font-size: 16px; line-height: 20px; text-align: center; }
+  .step.done .mark { color: var(--ok); }
+  .step .what { font-weight: 600; word-break: break-word; }
+  .step .hint, .step .by { color: var(--muted); font-size: 13px; word-break: break-word; }
+  .step .warn { color: var(--warn); font-size: 13px; }
+  .step code { font-size: 12px; background: var(--card); padding: 1px 4px; border-radius: 4px; }
+  .links a { margin-right: 10px; color: var(--accent); }
+  .fail { color: var(--bad); }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--card); margin: 12px 0; }
+  textarea { width: 100%; min-height: 64px; font: inherit; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .empty { color: var(--muted); padding: 24px 0; }
+  .sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Manual tests</h1>
+  <span class="muted" id="model"></span>
+  <span class="muted" id="mode"></span>
+</header>
+<main>
+  <nav aria-label="Tests"><ul id="tests"></ul></nav>
+  <section id="test" aria-live="polite"><p class="empty">Waiting for the run…</p></section>
+</main>
+<script>
+"use strict";
+const icons = { pending: "○", waiting: "◔", running: "▶", verdict: "?", passed: "✓", failed: "✗", skipped: "–" };
+let version = -1, state = null, note = "";
+
+const post = (path, body) => fetch("/_manual/" + path, { method: "POST", body: JSON.stringify(body || {}) })
+  .then((r) => { if (!r.ok) r.text().then((t) => alert(t)); });
+const el = (tag, attrs, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== undefined && v !== false) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+};
+
+// The address that opens an app as the step's caller in the test's tenant:
+// the runtime takes the test session from #test=… (test mode only).
+const openURL = (p, s) => p.open + "#" + new URLSearchParams({ test: s.auth, label: s.who }).toString();
+
+function stepView(s, waiting) {
+  const mark = s.status === "done" ? "✓" : s.status === "waiting" ? "◔" : "☐";
+  let args = {};
+  try { args = JSON.parse(s.args || "{}"); } catch { /* shown as is */ }
+  const title = (s.title || "").replace(/\{(\w+)\}/g, (m, k) => (k in args ? String(args[k]) : m));
+  const what = s.kind === "command" ? s.method + (title ? " — " + title : "") : s.kind === "query" ? "check " + s.method : s.method;
+  const kids = [el("div", { class: "what" }, what)];
+  if (s.who && s.kind !== "clock") kids.push(el("div", { class: "hint" }, (s.kind === "query" ? "as " : "by ") + s.who + (s.target ? " · on " + s.target : "")));
+  if (s.places && s.places.length && !s.system)
+    kids.push(el("div", { class: "hint" }, "in " + s.places.map((p) => p.app + (p.screen ? " → " + p.screen : "")).join("; ")));
+  if (s.args && s.args !== "{}") kids.push(el("div", { class: "hint" }, "values ", el("code", {}, s.args)));
+  if (s.status === "done") kids.push(el("div", { class: "by" }, "done by the " + s.by + (s.place ? " at " + s.place : "")));
+  if (s.warning) kids.push(el("div", { class: "warn" }, s.warning));
+  if (s.others && s.others.length) kids.push(el("div", { class: "hint" }, "meanwhile: " + s.others.join("; ")));
+  if (s.status !== "done" && s.places && s.places.length && !s.system && s.auth)
+    kids.push(el("div", { class: "links" }, s.places.slice(0, 2).map((p) =>
+      el("a", { href: openURL(p, s), target: "_blank", rel: "noopener" }, "Open " + p.app + " as " + s.who))));
+  const run = s.kind === "command" && s.status !== "done" && !(s.system)
+    ? el("button", { disabled: !waiting, onclick: () => post("run", { step: s.n }), "aria-label": "Run step " + s.n + " by the system" }, "Run")
+    : el("span");
+  return el("li", { class: "step " + s.status }, el("span", { class: "mark", "aria-hidden": "true" }, mark), el("div", {}, kids), run);
+}
+
+function render() {
+  const st = state;
+  document.getElementById("model").textContent = st.model ? "model " + st.model + " · " + st.url : "";
+  document.getElementById("mode").textContent = "mode: " + (st.mode === "given" ? "everything up to when" : "step by step");
+  const list = document.getElementById("tests");
+  list.replaceChildren(...st.tests.map((t) =>
+    el("li", { class: t.name === st.current && t.model === st.model ? "current" : "" },
+      el("span", { "aria-hidden": "true" }, icons[t.status] || "○"), el("span", {}, t.name, el("span", { class: "sr" }, " — " + t.status)))));
+  const box = document.getElementById("test");
+  if (!st.current) { box.replaceChildren(el("p", { class: "empty" }, "Waiting for the run…")); return; }
+  const kids = [el("h2", {}, st.current)];
+  const modeSel = el("select", { "aria-label": "Run mode", onchange: (e) => post("mode", { mode: e.target.value }) },
+    el("option", { value: "given", selected: st.mode === "given" }, "Everything up to when"),
+    el("option", { value: "steps", selected: st.mode === "steps" }, "Step by step"));
+  if (st.phase === "start") {
+    kids.push(el("div", { class: "bar" }, modeSel,
+      el("button", { class: "primary", onclick: () => post("start", { mode: modeSel.value }) }, "Start"),
+      el("button", { onclick: () => post("skip") }, "Skip")));
+  } else if (st.phase === "running") {
+    kids.push(el("div", { class: "bar" }, el("label", {}, "Mode ", modeSel)));
+  }
+  if (st.preview && st.preview.length)
+    kids.push(el("div", { class: "box fail" }, "The test fails through the API too:", el("ul", {}, st.preview.map((f) => el("li", {}, f)))));
+  let sec = "";
+  const ol = [];
+  for (const s of st.steps) {
+    if (s.section !== sec) { sec = s.section; ol.push(el("div", { class: "sec" }, sec)); }
+    ol.push(stepView(s, s.n === st.waiting));
+  }
+  kids.push(el("ol", {}, ol));
+  if (st.phase === "verdict") {
+    const ta = el("textarea", { "aria-label": "A note on the experience", placeholder: "A note on the experience: the button is hidden under the keyboard…",
+      oninput: (e) => { note = e.target.value; } });
+    ta.value = note;
+    const failed = st.failures && st.failures.length;
+    kids.push(el("div", { class: "box" },
+      failed ? el("div", { class: "fail" }, "Failed checks:", el("ul", {}, st.failures.map((f) => el("li", {}, f)))) : el("div", {}, "Every step and check is done."),
+      ta,
+      el("div", { class: "bar" },
+        el("button", { class: "primary", disabled: !!failed, onclick: () => { post("verdict", { failed: false, note }); note = ""; } }, "Pass"),
+        el("button", { onclick: () => { post("verdict", { failed: true, note }); note = ""; } }, "Fail"))));
+  }
+  const focused = document.activeElement && document.activeElement.tagName === "TEXTAREA";
+  if (!focused) box.replaceChildren(...kids);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/_manual/state", { cache: "no-store" });
+    const st = await r.json();
+    if (st.version !== version) { version = st.version; state = st; render(); }
+  } catch { /* the run ended */ }
+  setTimeout(poll, 600);
+}
+poll();
+</script>
+</body>
+</html>

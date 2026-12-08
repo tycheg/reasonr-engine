@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Basis** | [Roadmap](https://github.com/tycheg/reasonr-compiler/blob/main/docs/roadmap.md), item 43. The author's requirements of 2026-12-08:<ul><li>a list of tests to check by hand, made by hand or from a commit or a diff;</li><li>the list opens in its own tab; a test is chosen; its steps are shown with check marks;</li><li>the app opens in another tab, and the tester (a product engineer) clicks the test through by hand;</li><li>each step gets its check mark as the tester reaches it;</li><li>the goal is that a person checks the real UX.</li></ul> |
-| **Status** | Draft 2026-12-08, starts after plan 0035 |
-| **Branch** | — |
+| **Status** | T1–T3 done 2026-12-08; T4 not started (§7) |
+| **Branch** | `plan-0036` in reasonr-engine and reasonr-web |
 
 ---
 
@@ -88,3 +88,19 @@ The checklist follows the engine live, over the same WebSocket notifications the
 | T2. The checklist | The page: the list, the steps with hints and live marks, "open the app as", the buttons and notes | A product engineer runs `--affected main` and checks the changed screens |
 | T3. Several actors and the system's steps | A tab per actor, `clock`, the answers of external systems | A ride from booking to the end with a rider and a driver in two tabs |
 | T4. The coordinator | Manual jobs in the queue of plan 0018, several testers, the report | Two testers share a run |
+
+## 7. Progress
+
+| Stage | State |
+|---|---|
+| T1. The driver | Done 2026-12-08. `reasonrd test --driver manual [--mode given\|steps] [--checklist addr]`. The test mode server keeps the commands places send in a tenant (`internal/testwatch`; `GET /_test/{tenant}/commands?from=&wait=`, a long poll) and the identifiers a test chose for its create commands (`POST /_test/{tenant}/targets`): a person's create in the app takes the test's id. A step done by hand is ticked when its method comes from its actor (and on its target); its answer — errors, the notifications to the initiator, then those to others and the external requests — is the step's result, and different values give the warning. "Run" does a step through the test API. The then checks, `clock`, external systems' answers, fakes' setup and `meanwhile` are the system's. The runner tells the run its test before the run (`testrun.ManualRun.Begin`) and takes the tester's verdict and note after (`End`); the report says who did each step and where. A run is one test at a time, and Ctrl-C ends it. `TestManual` (internal/server) does a given step through an app's place and has the system Run the when step; the pilot's "A rider changes the profile" was clicked through the rider app in a browser |
+| T2. The checklist | Done 2026-12-08: the run's tests as it reaches them, the steps with their actor, app, screen, values and title, live marks, the mode, Run, "Open <app> as <actor>" — the app's screen opens signed in through `#test=…` in the address (reasonr-web runtime), the verdict with a note |
+| T3. Several actors and the system's steps | Done 2026-12-08: each step has its own "Open … as" link, so each actor gets a tab; the system's steps as in T1 |
+| T4. The coordinator | Not started |
+
+### Deviations
+
+1. **The checklist is the driver's page**, not the engine's (M1): `reasonrd test` serves it at `--checklist` (127.0.0.1:7357), plain HTML with no build. The test server may be another machine (`--url`); the page and the run are the tester's.
+2. **The steps come from a preview.** A driver learns a test's steps one by one, so before the tester starts, the test runs once through the test API in a tenant of its own, which lists its steps and says whether it fails anyway.
+3. **An expected error** (§3.5) is reached when the command's answer has it; the runtime's receipts are not asked whether the UI showed it.
+4. **The list holds the tests the run reaches**, not every test of the model: the runner does not tell the driver its selection in advance.

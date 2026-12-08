@@ -130,6 +130,8 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 			}
 		}
 		switch {
+		case t.Manual != nil && t.Manual.Skipped:
+			fmt.Fprintf(&b, "--- SKIP: %s (the tester skipped it)\n", t.Name)
 		case !t.Passed():
 			fmt.Fprintf(&b, "--- FAIL: %s\n", t.Name)
 			for j := range t.Failures {
@@ -140,8 +142,23 @@ func WriteText(w io.Writer, rep *Report, verbose bool) error {
 				}
 				fmt.Fprintf(&b, "    %s:%d: %s: %s\n", f.File, f.Line, f.Section, msg)
 			}
-		case verbose:
+		case verbose || t.Manual != nil:
 			fmt.Fprintf(&b, "--- PASS: %s\n", t.Name)
+		}
+		if m := t.Manual; m != nil && !m.Skipped {
+			if m.Note != "" {
+				fmt.Fprintf(&b, "    the tester: %s\n", m.Note)
+			}
+			for _, st := range m.Steps {
+				line := "    " + st.Section + " " + st.Step + " — by the " + st.By
+				if st.Place != "" {
+					line += " at " + st.Place
+				}
+				if st.Warning != "" {
+					line += " (" + st.Warning + ")"
+				}
+				fmt.Fprintln(&b, line)
+			}
 		}
 	}
 	if len(rep.Uncovered) > 0 {
@@ -202,6 +219,8 @@ type jsonTest struct {
 	Duration float64       `json:"durationMs"` // all runs of the test, ms
 	Failures []jsonFailure `json:"failures,omitempty"`
 	Steps    []jsonStep    `json:"steps,omitempty"`
+	// Manual is the run by a person (--driver manual).
+	Manual *Manual `json:"manual,omitempty"`
 }
 
 type jsonFailure struct {
@@ -250,7 +269,7 @@ func WriteJSON(w io.Writer, reps []*Report, verbose bool) error {
 		for i := range rep.Tests {
 			t := &rep.Tests[i]
 			jt := jsonTest{Name: t.Name, File: t.File, Line: t.Line, Passed: t.Passed(),
-				Duration: float64(t.Duration.Microseconds()) / 1000}
+				Duration: float64(t.Duration.Microseconds()) / 1000, Manual: t.Manual}
 			for j := range t.Failures {
 				f := &t.Failures[j]
 				jt.Failures = append(jt.Failures, jsonFailure{

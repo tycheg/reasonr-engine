@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/adapters/auth"
@@ -17,6 +18,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/adapters/memory"
 	"github.com/tycheg/reasonr-engine/internal/kernel"
 	"github.com/tycheg/reasonr-engine/internal/ports"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -138,5 +140,60 @@ func TestTestMode(t *testing.T) {
 	nodes = asMap(do("GET", "/app/Desk/BoxCard?boxId=66666666-6666-6666-6666-666666666666", "")["nodes"])
 	if asMap(nodes[rename])["hidden"] != true {
 		t.Fatalf("the action on a record the card did not find is shown: %v", nodes)
+	}
+}
+
+// TestWatch: in test mode with a journal, a place command is kept with
+// its place, method, arguments and answer, and a create command without a
+// target takes the identifier the manual test driver chose for it (plan
+// 0036).
+func TestWatch(t *testing.T) {
+	m, err := reasonr.LoadFS(fstest.MapFS{"m.rr": {Data: []byte(testModeModel)}}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mach, err := m.Build(reasonr.Options{Test: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := kernel.NewPrograms()
+	programs.Set(port.DefaultTenant, mach)
+	store := memory.NewStore(programs)
+	k, err := kernel.New(kernel.Config{Programs: programs, Store: store, Timers: store, Hub: memory.NewHub(false),
+		Clock: memory.NewClock(memory.DefaultNow)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := testwatch.New()
+	cat := catalog{mach.Schema(): mach}
+	app := func(x kind.Executor, deps ports.EdgeDeps) http.Handler {
+		return appapi.New(x, deps, appapi.Options{Catalog: cat, Test: true, Watch: watch}).Handler()
+	}
+	s := httpapi.New(k, ports.EdgeDeps{Auth: auth.Chain{"Test": auth.Test{Catalog: programs}}},
+		httpapi.Options{AllPublic: true, Handlers: map[string]func(kind.Executor, ports.EdgeDeps) http.Handler{"/app/": app}})
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	const box = "77777777-7777-7777-7777-777777777777"
+	watch.Expect(string(port.DefaultTenant), "Box", "Add", "", json.RawMessage(`"`+box+`"`))
+	add := mach.UI().Screen("Boxes").Nodes[0].Children[0]
+	req, _ := http.NewRequest("POST", srv.URL+"/app/Desk/Boxes/"+strconv.Itoa(add.ID), strings.NewReader(`{"args":{"boxName":"Tools"}}`))
+	req.Header.Set("Authorization", "Test role=admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	es := watch.Wait(t.Context(), string(port.DefaultTenant), 0, time.Second)
+	if len(es) != 1 {
+		t.Fatalf("the journal: %+v", es)
+	}
+	e := es[0]
+	if e.App != "Desk" || e.Screen != "Boxes" || e.Node != add.ID || e.Type != "Box" || e.Command != "Add" || e.Actor != "" ||
+		string(e.ID) != `"`+box+`"` || string(e.Args) != `{"boxName":"Tools"}` || e.Status != http.StatusOK ||
+		!strings.Contains(string(e.Response), `"accepted"`) {
+		t.Fatalf("the entry: %+v %s", e, e.Response)
+	}
+	if id := watch.Target(string(port.DefaultTenant), "Box", "Add", ""); id != nil {
+		t.Fatalf("the target is taken once: %s", id)
 	}
 }

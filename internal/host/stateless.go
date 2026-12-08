@@ -36,6 +36,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/rows"
 	"github.com/tycheg/reasonr-engine/internal/testapi"
 	"github.com/tycheg/reasonr-engine/internal/testhold"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -300,8 +301,10 @@ func Build(cfg *config.Config, programs *kernel.Programs, opts Options) (*Engine
 			}
 		}
 		test.Holds = testhold.New()
+		test.Watch = testwatch.New()
 		deps.TestAPI = test.Handler()
 		deps.Holds = test.Holds
+		deps.Watch = test.Watch
 	}
 	if demo != nil {
 		demo.Timers = e.Timers

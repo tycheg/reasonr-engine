@@ -5,10 +5,13 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/internal/adapters/auth"
 	"github.com/tycheg/reasonr-engine/internal/adapters/http/httpapi"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -157,7 +160,7 @@ type command struct {
 // placeCommand is POST /app/{app}/{screen}/{node}: a place command; the
 // response is as in the model API (RFC §31.3).
 func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
-	_, n := placeNode(r, q)
+	sc, n := placeNode(r, q)
 	if n == nil || n.Bind == nil || !n.Bind.Command {
 		http.NotFound(w, r)
 		return
@@ -166,6 +169,20 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 	if mi == nil || ti.ID == reasonr.IDNone {
 		http.NotFound(w, r)
 		return
+	}
+	actor := ""
+	if s.opts.Test && s.opts.Watch != nil {
+		actor = s.actorText(q)
+		cw := &captured{ResponseWriter: w, status: http.StatusOK}
+		w = cw
+		defer func() {
+			if cw.args == nil {
+				return // not decoded: no command ran
+			}
+			s.opts.Watch.Record(string(q.tenant), testwatch.Entry{App: q.app.Name, Screen: sc.Name, Node: n.ID,
+				Type: ti.Name, Command: mi.Name, Actor: actor, ID: cw.id, Args: cw.args, Status: cw.status,
+				Response: cw.body, At: time.Now()})
+		}()
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.opts.MaxBody))
 	if err != nil {
@@ -186,6 +203,13 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 			id = v
 		}
 	}
+	if id.Kind == reasonr.KindNone && mi.Create && s.opts.Test && s.opts.Watch != nil && (len(body.Target) == 0 || string(body.Target) == "null") {
+		// The manual test driver chose the identifier of the entity its
+		// step creates (plan 0036): a person's create takes it.
+		if t := s.opts.Watch.Target(string(q.tenant), ti.Name, mi.Name, actor); t != nil {
+			body.Target = t
+		}
+	}
 	if id.Kind == reasonr.KindNone && (!mi.Create || s.opts.Test && len(body.Target) > 0 && string(body.Target) != "null") {
 		// In test mode a create command may name its identifier, as the model
 		// API's POST /api/{Type}/{id}/{Command} does: the test chose it.
@@ -202,6 +226,12 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 		path, rule := httpapi.ErrorPath(err)
 		writeJSON(w, http.StatusOK, invalidBody(path, rule))
 		return
+	}
+	if cw, ok := w.(*captured); ok {
+		cw.args = body.Args
+		if id.Kind == reasonr.KindID {
+			cw.id, _ = q.codec.Append(nil, q.a, reasonr.Type{Kind: reasonr.KindID, Ref: ti.Ref}, id)
+		}
 	}
 	res, err := s.x.Command(r.Context(), &kind.CommandRequest{Tenant: q.tenant, Idempotency: r.Header.Get("Idempotency-Key"),
 		Call: reasonr.CommandCall{Entity: ti.Ref, ID: id, Command: mi.Ref, Args: args, Arena: q.a, Caller: q.caller}})
@@ -222,9 +252,13 @@ func (s *Server) placeCommand(w http.ResponseWriter, r *http.Request, q *req) {
 	b = append(b, '"')
 	if res.ID.Kind == reasonr.KindID {
 		b = append(b, `,"id":`...)
+		at := len(b)
 		if b, err = q.codec.Append(b, res.Arena, reasonr.Type{Kind: reasonr.KindID, Ref: res.ID.Type}, res.ID); err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if cw, ok := w.(*captured); ok {
+			cw.id = append([]byte(nil), b[at:]...)
 		}
 	}
 	b = append(b, `,"notifications":[`...)
@@ -262,4 +296,37 @@ func (s *Server) rejected(w http.ResponseWriter, r *http.Request, q *req, a *rea
 func invalidArgs(w http.ResponseWriter, err error) {
 	path, rule := httpapi.ErrorPath(err)
 	invalid(w, path, rule)
+}
+
+// captured keeps a place command's answer for the test journal.
+type captured struct {
+	http.ResponseWriter
+	status   int
+	body     []byte
+	id, args json.RawMessage
+}
+
+func (c *captured) WriteHeader(code int) {
+	c.status = code
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *captured) Write(b []byte) (int, error) {
+	c.body = append(c.body, b...)
+	return c.ResponseWriter.Write(b)
+}
+
+// actorText is the caller's actor as Type:id, as a test names it; "" — a
+// caller by roles only.
+func (s *Server) actorText(q *req) string {
+	c := q.caller.Subject
+	if c.Kind != reasonr.KindID {
+		return ""
+	}
+	ti := q.sc.Type(c.Type)
+	b, err := q.codec.Append(nil, q.a, reasonr.Type{Kind: reasonr.KindID, Ref: c.Type}, c)
+	if ti == nil || err != nil {
+		return ""
+	}
+	return ti.Name + ":" + strings.Trim(string(b), `"`)
 }

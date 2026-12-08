@@ -107,6 +107,39 @@ type Test struct {
 	Line int
 	// Duration is the time of all runs of the test on all drivers.
 	Duration time.Duration
+	// Manual is what the tester did on the manual driver (plan 0036); nil
+	// — not run by hand.
+	Manual *Manual
+}
+
+// Manual is a test's run by a person (--driver manual, plan 0036).
+type Manual struct {
+	// Skipped: the tester skipped the test.
+	Skipped bool `json:"skipped,omitempty"`
+	// Note is the tester's note on the experience.
+	Note string `json:"note,omitempty"`
+	// Steps say who did each step: a person or the system.
+	Steps []ManualStep `json:"steps,omitempty"`
+}
+
+// ManualStep is a step of a manual run.
+type ManualStep struct {
+	Section string `json:"section"`           // given, when, then
+	Step    string `json:"step"`              // the method: Booking.Ride.Request; clock(+5m)
+	By      string `json:"by"`                // person or system
+	Place   string `json:"place,omitempty"`   // the place a person used: Rider.Home:Ride.Request
+	Warning string `json:"warning,omitempty"` // done with other values
+}
+
+// ManualRun is a driver run a person drives (--driver manual): the
+// runner tells it the test before the run and asks its verdict after.
+type ManualRun interface {
+	// Begin shows the test and waits for the tester to start it; skip —
+	// the tester skipped it.
+	Begin(ctx context.Context, name string) (skip bool, err error)
+	// End shows the test's failures and waits for the tester's verdict:
+	// failed — the tester failed it; note — the tester's note.
+	End(ctx context.Context, failures []string) (failed bool, out *Manual, err error)
 }
 
 // Run runs the tests of the model m: each on a new in-memory engine or on
@@ -138,6 +171,7 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 		touched = newMembers()
 	}
 	results := make([]*reasonr.TestResult, len(names))
+	manual := make([]*Manual, len(names))
 	errs := make([]error, len(names))
 	took := make([]time.Duration, len(names))
 	par := max(opts.Parallel, 1)
@@ -149,7 +183,7 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			start := time.Now()
-			results[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen, touched)
+			results[i], manual[i], errs[i] = runs(ctx, mach, name, drivers, opts, seen, touched)
 			took[i] = time.Since(start)
 		}()
 		if par == 1 {
@@ -171,7 +205,7 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 				f.File = name
 			}
 		}
-		rep.Tests = append(rep.Tests, Test{TestResult: res, File: p.Filename, Line: p.Line, Duration: took[i]})
+		rep.Tests = append(rep.Tests, Test{TestResult: res, File: p.Filename, Line: p.Line, Duration: took[i], Manual: manual[i]})
 	}
 	if seen != nil {
 		rep.UncoveredMoves = seen.uncovered(mach.Schema())
@@ -185,8 +219,9 @@ func Run(ctx context.Context, m *reasonr.Model, opts Options) (*Report, error) {
 // runs runs a test on the drivers in order: on each as many times as its
 // first run says. Failures carry the driver, failures after the test's
 // first run carry the run number (from 1).
-func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Driver, opts Options, seen *moves, touched *members) (*reasonr.TestResult, error) {
+func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Driver, opts Options, seen *moves, touched *members) (*reasonr.TestResult, *Manual, error) {
 	var out *reasonr.TestResult
+	var manual *Manual
 	n := 0 // test runs before the current one
 	for _, drv := range drivers {
 		for run, k := 0, 1; run < k; run, n = run+1, n+1 {
@@ -207,16 +242,48 @@ func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Drive
 			} else {
 				var err error
 				if d, release, err = drv.New(ctx, run); err != nil {
-					return nil, err
+					return nil, nil, err
+				}
+			}
+			mr, byHand := d.(ManualRun)
+			if byHand {
+				skip, err := mr.Begin(ctx, name)
+				if err != nil {
+					release()
+					return nil, nil, err
+				}
+				if skip {
+					release()
+					manual = &Manual{Skipped: true}
+					if out == nil {
+						out = &reasonr.TestResult{Name: name}
+					}
+					continue
 				}
 			}
 			res, err := mach.RunScenario(ctx, name, d, reasonr.TestOptions{Seed: opts.Seed})
+			if byHand && err == nil {
+				var says []string
+				for i := range res.Failures {
+					says = append(says, Message(&res.Failures[i]))
+				}
+				failed, m, verr := mr.End(ctx, says)
+				if verr != nil {
+					err = verr
+				} else {
+					manual = m
+					if failed {
+						res.Failures = append(res.Failures, reasonr.Failure{Kind: reasonr.FailFault, Section: reasonr.Then,
+							Message: "the tester failed the test: " + m.Note})
+					}
+				}
+			}
 			if run == 0 && err == nil && drv.Runs != nil {
 				k = drv.Runs(d)
 			}
 			release()
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if touched != nil && drv.New == nil {
 				touched.touch(mach.Schema(), res.Touched)
@@ -236,7 +303,7 @@ func runs(ctx context.Context, mach *reasonr.Model, name string, drivers []Drive
 			out.Failures = append(out.Failures, res.Failures...)
 		}
 	}
-	return out, nil
+	return out, manual, nil
 }
 
 type position struct {

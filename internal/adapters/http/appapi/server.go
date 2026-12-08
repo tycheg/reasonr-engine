@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/tycheg/reasonr-engine/internal/filelink"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -67,6 +68,10 @@ type Options struct {
 	MaxBody int64
 	// Now is the clock for layout expressions; nil — time.Now.
 	Now func() time.Time
+	// Watch keeps the commands places send in test mode, for the manual
+	// test driver (plan 0036), and the identifiers its tests chose for
+	// create commands; nil — not kept.
+	Watch *testwatch.Journal
 }
 
 // DefaultMap is OpenStreetMap's tile server: fit for development and small

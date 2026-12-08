@@ -37,6 +37,7 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/kernel"
 	"github.com/tycheg/reasonr-engine/internal/ports"
 	"github.com/tycheg/reasonr-engine/internal/testhold"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
 	"github.com/tycheg/reasonr-engine/kind"
 	"github.com/tycheg/reasonr-engine/port"
 )
@@ -158,6 +159,9 @@ type API struct {
 	// Holds are the commands held after their prepare (RFC §27.1,
 	// meanwhile): the test waits for one and releases it here.
 	Holds *testhold.Registry
+	// Watch keeps the commands people send through the apps' places, for
+	// the manual test driver (plan 0036).
+	Watch *testwatch.Journal
 
 	mu      sync.Mutex
 	tenants map[port.Tenant]*ephemeral
@@ -203,6 +207,8 @@ func (api *API) Handler() http.Handler {
 	mux.HandleFunc("GET /_test/features/log", api.featureLog)
 	mux.HandleFunc("GET /_test/{tenant}/holds/{name}", api.waitHold)
 	mux.HandleFunc("POST /_test/{tenant}/holds/{name}/release", api.releaseHold)
+	mux.HandleFunc("GET /_test/{tenant}/commands", api.commands)
+	mux.HandleFunc("POST /_test/{tenant}/targets", api.target)
 	return mux
 }
 
@@ -288,6 +294,9 @@ func (api *API) remove(w http.ResponseWriter, r *http.Request) {
 	api.mu.Lock()
 	delete(api.tenants, t)
 	api.mu.Unlock()
+	if api.Watch != nil {
+		api.Watch.Drop(string(t))
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -651,4 +660,53 @@ func (api *API) releaseHold(w http.ResponseWriter, r *http.Request) {
 	}
 	api.Holds.Release(r.PathValue("name"))
 	reply(w, map[string]string{})
+}
+
+// commands gives the commands people sent through the apps' places in the
+// tenant from number from, waiting up to wait (at most a minute) for one
+// (plan 0036, the manual test driver).
+//
+//	GET /_test/{tenant}/commands?from=3&wait=30s → {"commands": [ … ]}
+func (api *API) commands(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := api.tenant(w, r)
+	if !ok {
+		return
+	}
+	if api.Watch == nil {
+		fail(w, http.StatusNotFound, "the server keeps no commands")
+		return
+	}
+	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+	wait, _ := time.ParseDuration(r.URL.Query().Get("wait"))
+	es := api.Watch.Wait(r.Context(), string(t), from, min(max(wait, 0), time.Minute))
+	if es == nil {
+		es = []testwatch.Entry{}
+	}
+	reply(w, map[string]any{"commands": es})
+}
+
+// target sets the identifier the next create command of a type by an
+// actor takes in the tenant: the entity a test's step done by hand creates
+// is the test's (plan 0036).
+//
+//	POST /_test/{tenant}/targets {"type": "Booking.Ride", "command": "Request", "actor": "Riders.Rider:…", "id": …}
+func (api *API) target(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := api.tenant(w, r)
+	if !ok {
+		return
+	}
+	if api.Watch == nil {
+		fail(w, http.StatusNotFound, "the server keeps no commands")
+		return
+	}
+	var req struct {
+		Type, Command, Actor string
+		ID                   json.RawMessage
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Type == "" || req.Command == "" {
+		fail(w, http.StatusBadRequest, "a target names its type, command, actor and id")
+		return
+	}
+	api.Watch.Expect(string(t), req.Type, req.Command, req.Actor, req.ID)
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -7,12 +7,14 @@ import (
 
 	"github.com/tycheg/reasonr-engine/internal/registry"
 	"github.com/tycheg/reasonr-engine/internal/testrun"
+	"github.com/tycheg/reasonr-engine/internal/testrun/manual"
 )
 
 // testCommand is reasonrd test (testrun.Command): acceptance tests on the
-// memory, api and mcp drivers, and on web when the binary links the web
-// driver (registry.RegisterDriver); the server for api and web without
-// --url runs in this process, with its own adapters.
+// memory, api and mcp drivers, by hand on the manual driver (plan 0036),
+// and on web when the binary links the web driver
+// (registry.RegisterDriver); the server for api and web without --url runs
+// in this process, with its own adapters.
 func testCommand(args []string, stdout, stderr io.Writer) int {
 	return testrun.Command(args, stdout, stderr, testEnv())
 }
@@ -20,7 +22,7 @@ func testCommand(args []string, stdout, stderr io.Writer) int {
 // testEnv is the environment of the test commands: the server in this
 // process and the web driver the binary links.
 func testEnv() testrun.Env {
-	return testrun.Env{Serve: serveTest, Web: registry.Driver("web")}
+	return testrun.Env{Serve: serveTest, Web: registry.Driver("web"), Manual: manual.New()}
 }
 
 // serveTest is testrun.Env.Serve: reasonrd serve --test of the module in

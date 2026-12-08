@@ -1,0 +1,539 @@
+// Package manual is the manual test driver (reasonrd test --driver manual,
+// plan 0036): a person clicks a test through the real apps, and the
+// checklist page ticks each step as the engine sees it done. The given
+// steps run by themselves in the mode "everything up to when"; in the mode
+// "step by step" nothing does. Every step has Run, which does it through
+// the test API instead; the clock, the answers of external systems and
+// meanwhile are always the system's. The then checks run by themselves.
+//
+// A step done by hand is reached when the command of its method, by its
+// actor, comes through a place in the test's tenant: the test mode server
+// keeps them (GET /_test/{tenant}/commands). A create command takes the
+// identifier the test chose (POST /_test/{tenant}/targets), so the later
+// steps about the entity find it.
+package manual
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	reasonr "github.com/tycheg/reasonr-compiler"
+	"github.com/tycheg/reasonr-engine/internal/testrun"
+	"github.com/tycheg/reasonr-engine/internal/testwatch"
+	"github.com/tycheg/reasonr-engine/kind"
+)
+
+// Modes of a run: the system runs the given steps, or nothing runs by itself.
+const (
+	ModeGiven = "given"
+	ModeSteps = "steps"
+)
+
+// Engine is the --driver manual driver of reasonrd test (kind.TestDriver).
+type Engine struct {
+	addr string
+	mode string
+	out  io.Writer
+
+	mu    sync.Mutex
+	board *board
+	srv   *http.Server
+}
+
+var _ kind.TestDriver = (*Engine)(nil)
+
+// New returns the driver; the checklist's address is printed to stderr.
+func New() *Engine { return &Engine{out: os.Stderr} }
+
+func (e *Engine) Name() string { return "manual" }
+
+func (e *Engine) Flags(fl *flag.FlagSet) {
+	fl.StringVar(&e.addr, "checklist", "127.0.0.1:7357", "--driver manual: the address of the checklist page")
+	fl.StringVar(&e.mode, "mode", ModeGiven, "--driver manual: given — the system runs the given steps; steps — nothing runs by itself")
+}
+
+// journal is the test API client of a run with the server's journal of
+// the commands people sent (testrun.HTTPDriver).
+type journal interface {
+	kind.TestAPI
+	Tenant() string
+	Commands(ctx context.Context, from int, wait time.Duration) ([]testwatch.Entry, error)
+	Expect(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef, command, actor string, id reasonr.Value) error
+	Actor(a *reasonr.Arena, c reasonr.Caller) string
+	ArgsJSON(a *reasonr.Arena, params []reasonr.FieldInfo, args reasonr.Record) ([]byte, error)
+}
+
+func (e *Engine) Model(ctx context.Context, m *reasonr.Model, model, url string, api kind.TestAPIFactory) (kind.TestRuns, error) {
+	if e.mode != ModeGiven && e.mode != ModeSteps {
+		return kind.TestRuns{}, fmt.Errorf("--mode: %q is neither given nor steps", e.mode)
+	}
+	if err := e.start(); err != nil {
+		return kind.TestRuns{}, err
+	}
+	e.board.setModel(model, url)
+	open := func(ctx context.Context) (journal, error) {
+		h, err := api(ctx)
+		if err != nil {
+			return nil, err
+		}
+		j, ok := h.(journal)
+		if !ok {
+			_ = h.Close(ctx)
+			return nil, errors.New("the test API client keeps no journal")
+		}
+		return j, nil
+	}
+	return kind.TestRuns{New: func(ctx context.Context, _ int) (reasonr.Driver, func(), error) {
+		h, err := open(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		r := &run{b: e.board, m: m, s: m.Schema(), url: strings.TrimRight(url, "/"), h: h, open: open}
+		return r, func() { _ = h.Close(context.WithoutCancel(ctx)) }, nil
+	}}, nil
+}
+
+// start serves the checklist once.
+func (e *Engine) start() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.srv != nil {
+		return nil
+	}
+	ln, err := net.Listen("tcp", e.addr)
+	if err != nil {
+		return fmt.Errorf("the checklist: %w", err)
+	}
+	e.board = newBoard(e.mode)
+	e.srv = &http.Server{Handler: e.board.handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = e.srv.Serve(ln) }()
+	fmt.Fprintf(e.out, "the checklist: http://%s/_manual/\n", ln.Addr())
+	return nil
+}
+
+func (e *Engine) Close() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.srv != nil {
+		_ = e.srv.Close()
+		e.srv = nil
+	}
+}
+
+// run is the driver of one test run (reasonr.Driver and testrun.ManualRun).
+type run struct {
+	b    *board
+	m    *reasonr.Model
+	s    *reasonr.Schema
+	url  string
+	h    journal
+	open func(ctx context.Context) (journal, error)
+
+	section reasonr.Section
+	k       int // the step number
+	seen    int // the journal's entries read
+	steps   []testrun.ManualStep
+}
+
+var (
+	_ reasonr.Driver        = (*run)(nil)
+	_ reasonr.FeatureDriver = (*run)(nil)
+	_ reasonr.ClockDriver   = (*run)(nil)
+	_ reasonr.SectionDriver = (*run)(nil)
+	_ reasonr.HoldDriver    = (*run)(nil)
+	_ testrun.ManualRun     = (*run)(nil)
+)
+
+// Begin shows the test's steps — from a run through the test API in a
+// tenant of its own — and waits for the tester to start or skip it.
+func (r *run) Begin(ctx context.Context, name string) (bool, error) {
+	steps, says, err := r.preview(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	return r.b.begin(ctx, name, steps, says)
+}
+
+// preview runs the test through the test API, recording its steps.
+func (r *run) preview(ctx context.Context, name string) ([]*step, []string, error) {
+	h, err := r.open(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = h.Close(context.WithoutCancel(ctx)) }()
+	rec := &recorder{r: &run{b: r.b, m: r.m, s: r.s, url: r.url, h: h}}
+	res, err := r.m.RunScenario(ctx, name, rec, reasonr.TestOptions{})
+	if err != nil {
+		return nil, nil, err
+	}
+	var says []string
+	for i := range res.Failures {
+		says = append(says, testrun.Message(&res.Failures[i]))
+	}
+	return rec.steps, says, nil
+}
+
+// End shows the failures and waits for the tester's verdict and note.
+func (r *run) End(ctx context.Context, failures []string) (bool, *testrun.Manual, error) {
+	failed, note, err := r.b.end(ctx, failures)
+	if err != nil {
+		return false, nil, err
+	}
+	return failed, &testrun.Manual{Note: note, Steps: r.steps}, nil
+}
+
+func (r *run) Section(s reasonr.Section) { r.section = s }
+
+func (r *run) EnableFeature(ctx context.Context, name string) error {
+	return r.h.EnableFeature(ctx, name)
+}
+
+func (r *run) Now() time.Time { return r.h.Now() }
+
+func (r *run) NewID(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef) (reasonr.Value, error) {
+	return r.h.NewID(ctx, a, t)
+}
+
+// next is the board's step k for a call: the previewed one, or a new one
+// when the run went another way.
+func (r *run) next(v *step) *step {
+	r.k++
+	return r.b.reach(r.k, v)
+}
+
+// Query runs a then check (or a given query) by itself.
+func (r *run) Query(ctx context.Context, call reasonr.QueryCall) (*reasonr.Step, error) {
+	v := r.next(r.queryStep(call))
+	st, err := r.h.Query(ctx, call)
+	r.b.done(v.N, "system", "", "")
+	return st, err
+}
+
+// Advance moves the test's clock: always the system's.
+func (r *run) Advance(ctx context.Context, d time.Duration) (*reasonr.Step, error) {
+	v := r.next(&step{Section: r.section.String(), Kind: "clock", Method: "clock(+" + short(d) + ")", System: true})
+	st, err := r.h.Advance(ctx, d)
+	r.b.done(v.N, "system", "", "")
+	r.record(v, "system", "", "")
+	return st, err
+}
+
+// Hold runs a when command with meanwhile: the system's.
+func (r *run) Hold(ctx context.Context, call reasonr.CommandCall) (reasonr.Held, error) {
+	hd, ok := r.h.(reasonr.HoldDriver)
+	if !ok {
+		return nil, errors.New("the test API client does not hold commands")
+	}
+	v := r.next(r.commandStep(call, true))
+	held, err := hd.Hold(ctx, call)
+	r.b.done(v.N, "system", "", "")
+	r.record(v, "system", "", "")
+	return held, err
+}
+
+// Command waits for a person to do the step in an app, unless the system
+// does it: a step only the system can do, a given step in the mode
+// "everything up to when", or one the tester pressed Run on.
+func (r *run) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.Step, error) {
+	ti := r.s.Type(call.Entity)
+	mi := &ti.Methods[call.Command]
+	v := r.next(r.commandStep(call, r.system(call)))
+	bySystem := func() (*reasonr.Step, error) {
+		st, err := r.h.Command(ctx, call)
+		r.b.done(v.N, "system", "", "")
+		r.record(v, "system", "", "")
+		return st, err
+	}
+	if v.System || r.section == reasonr.Given && r.b.mode() == ModeGiven {
+		return bySystem()
+	}
+	actor := r.h.Actor(call.Arena, call.Caller)
+	var want []byte
+	if mi.Create && call.ID.Kind == reasonr.KindID {
+		if err := r.h.Expect(ctx, call.Arena, call.Entity, mi.Name, actor, call.ID); err != nil {
+			return nil, err
+		}
+	} else if call.ID.Kind == reasonr.KindID {
+		want, _ = r.h.AppendJSON(nil, call.Arena, reasonr.Type{Kind: reasonr.KindID, Ref: call.Entity}, call.ID)
+	}
+	args, _ := r.h.ArgsJSON(call.Arena, mi.Params, call.Args)
+	runs, modes := r.b.waiting(v.N)
+	pctx, stop := context.WithCancel(ctx)
+	defer stop()
+	got := make(chan []testwatch.Entry)
+	failed := make(chan error, 1)
+	go func(from int) {
+		for pctx.Err() == nil {
+			es, err := r.h.Commands(pctx, from, 25*time.Second)
+			if err != nil {
+				if pctx.Err() == nil {
+					failed <- err
+				}
+				return
+			}
+			if len(es) == 0 {
+				continue
+			}
+			from = es[len(es)-1].Seq + 1
+			select {
+			case got <- es:
+			case <-pctx.Done():
+				return
+			}
+		}
+	}(r.seen)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case err := <-failed:
+			return nil, err
+		case <-runs:
+			stop()
+			return bySystem()
+		case m := <-modes:
+			if m == ModeGiven && r.section == reasonr.Given {
+				stop()
+				return bySystem()
+			}
+		case es := <-got:
+			for _, e := range es {
+				r.seen = e.Seq + 1
+				if e.Type != ti.Name || e.Command != mi.Name || e.Actor != actor || want != nil && string(e.ID) != string(want) {
+					r.b.other(v.N, e)
+					continue
+				}
+				stop()
+				st := r.h.NewStep()
+				if err := r.h.Response(st, e.Status, e.Response, call.Caller, call.Arena); err != nil {
+					return nil, err
+				}
+				if err := r.h.Captured(ctx, st); err != nil {
+					return nil, err
+				}
+				warn := differs(args, e.Args)
+				place := e.App + "." + e.Screen + ":" + ti.Name + "." + mi.Name
+				r.b.done(v.N, "person", place, warn)
+				r.record(v, "person", place, warn)
+				return st, nil
+			}
+		}
+	}
+}
+
+// record keeps a step for the report.
+func (r *run) record(v *step, by, place, warn string) {
+	r.steps = append(r.steps, testrun.ManualStep{Section: v.Section, Step: v.Method, By: by, Place: place, Warning: warn})
+}
+
+// system reports whether only the system does a command: an external
+// system's answer or a fake's setup.
+func (r *run) system(call reasonr.CommandCall) bool {
+	if ti := r.s.Type(call.Entity); ti != nil && ti.Kind == reasonr.TypeExternal {
+		return true
+	}
+	if call.Caller.Subject.Kind == reasonr.KindID || len(call.Caller.Roles) == 0 {
+		return false
+	}
+	for _, role := range call.Caller.Roles {
+		external := false
+		for i := range r.s.Types {
+			if t := &r.s.Types[i]; t.Kind == reasonr.TypeExternal && t.Role == role {
+				external = true
+			}
+		}
+		if !external {
+			return false
+		}
+	}
+	return true
+}
+
+// commandStep describes a command step: who does it, in which apps, with
+// which values, and the link that opens the app as its actor.
+func (r *run) commandStep(call reasonr.CommandCall, system bool) *step {
+	ti := r.s.Type(call.Entity)
+	mi := &ti.Methods[call.Command]
+	v := &step{Section: r.section.String(), Kind: "command", Method: ti.Name + "." + mi.Name, Title: mi.Title, System: system}
+	if args, err := r.h.ArgsJSON(call.Arena, mi.Params, call.Args); err == nil {
+		v.Args = string(args)
+	}
+	if call.ID.Kind == reasonr.KindID {
+		if b, err := r.h.AppendJSON(nil, call.Arena, reasonr.Type{Kind: reasonr.KindID, Ref: call.Entity}, call.ID); err == nil {
+			v.Target = strings.Trim(string(b), `"`)
+		}
+	}
+	r.who(v, call.Arena, call.Caller)
+	if !system {
+		v.Places = r.places(ti.Name, mi.Name, call.Caller)
+	}
+	return v
+}
+
+func (r *run) queryStep(call reasonr.QueryCall) *step {
+	ti := r.s.Type(call.Type)
+	mi := &ti.Methods[call.Query]
+	v := &step{Section: r.section.String(), Kind: "query", Method: ti.Name + "." + mi.Name, System: true}
+	if args, err := r.h.ArgsJSON(call.Arena, mi.Params, call.Args); err == nil {
+		v.Args = string(args)
+	}
+	r.who(v, call.Arena, call.Caller)
+	return v
+}
+
+// who names the step's caller and its test session.
+func (r *run) who(v *step, a *reasonr.Arena, c reasonr.Caller) {
+	v.Actor = r.h.Actor(a, c)
+	v.Who = v.Actor
+	if v.Who == "" {
+		v.Who = "role " + strings.Join(c.Roles, ", ")
+	}
+	v.Auth, _ = r.h.Auth(a, c)
+}
+
+// places are the apps' places that call a method and that the caller may
+// enter: where the tester does the step.
+func (r *run) places(typ, method string, c reasonr.Caller) []place {
+	ui := r.m.UI()
+	if ui == nil {
+		return nil
+	}
+	var actor string
+	if c.Subject.Kind == reasonr.KindID {
+		actor = r.s.Type(c.Subject.Type).Name
+	}
+	var out []place
+	for _, app := range ui.Apps {
+		in := false
+		for _, a := range app.Actors {
+			in = in || a == actor
+		}
+		for _, role := range app.Roles {
+			for _, cr := range c.Roles {
+				in = in || role == cr
+			}
+		}
+		if !in {
+			continue
+		}
+		for _, p := range app.Places {
+			if p.Type == typ && p.Method == method {
+				open := r.url + "/ui/" + url.PathEscape(app.Name) + "/"
+				if sc := ui.Screen(p.Screen); sc != nil && len(sc.Params) == 0 {
+					open += url.PathEscape(sc.Name) // the step's screen; one with parameters is reached in the app
+				}
+				out = append(out, place{App: app.Name, Screen: p.Screen, Name: p.Name, Node: p.Node, Open: open})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Screen != "" && out[j].Screen == "" })
+	if len(out) > 4 {
+		out = out[:4]
+	}
+	return out
+}
+
+// differs says how the values a person entered differ from the test's:
+// "" — the same for every argument the test gives.
+func differs(want, got json.RawMessage) string {
+	var w, g map[string]any
+	if json.Unmarshal(want, &w) != nil || json.Unmarshal(got, &g) != nil {
+		return ""
+	}
+	var names []string
+	for k, v := range w {
+		if !reflect.DeepEqual(v, g[k]) {
+			names = append(names, k)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return "done with other values: " + strings.Join(names, ", ")
+}
+
+// recorder is the driver of a test's preview: it runs each step through
+// the test API and records it for the checklist.
+type recorder struct {
+	r     *run
+	steps []*step
+}
+
+var (
+	_ reasonr.Driver        = (*recorder)(nil)
+	_ reasonr.FeatureDriver = (*recorder)(nil)
+	_ reasonr.ClockDriver   = (*recorder)(nil)
+	_ reasonr.SectionDriver = (*recorder)(nil)
+	_ reasonr.HoldDriver    = (*recorder)(nil)
+)
+
+func (c *recorder) add(v *step) {
+	// The preview's tenant goes with it: a step's session is the run's,
+	// given when the run reaches the step.
+	v.Auth = ""
+	v.N = len(c.steps) + 1
+	v.Status = "todo"
+	c.steps = append(c.steps, v)
+}
+
+func (c *recorder) Section(s reasonr.Section) { c.r.section = s }
+
+func (c *recorder) EnableFeature(ctx context.Context, name string) error {
+	return c.r.h.EnableFeature(ctx, name)
+}
+
+func (c *recorder) Now() time.Time { return c.r.h.Now() }
+
+func (c *recorder) NewID(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRef) (reasonr.Value, error) {
+	return c.r.h.NewID(ctx, a, t)
+}
+
+func (c *recorder) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.Step, error) {
+	c.add(c.r.commandStep(call, c.r.system(call)))
+	return c.r.h.Command(ctx, call)
+}
+
+func (c *recorder) Query(ctx context.Context, call reasonr.QueryCall) (*reasonr.Step, error) {
+	c.add(c.r.queryStep(call))
+	return c.r.h.Query(ctx, call)
+}
+
+func (c *recorder) Advance(ctx context.Context, d time.Duration) (*reasonr.Step, error) {
+	c.add(&step{Section: c.r.section.String(), Kind: "clock", Method: "clock(+" + short(d) + ")", System: true})
+	return c.r.h.Advance(ctx, d)
+}
+
+func (c *recorder) Hold(ctx context.Context, call reasonr.CommandCall) (reasonr.Held, error) {
+	hd, ok := c.r.h.(reasonr.HoldDriver)
+	if !ok {
+		return nil, errors.New("the test API client does not hold commands")
+	}
+	c.add(c.r.commandStep(call, true))
+	return hd.Hold(ctx, call)
+}
+
+// short is a duration as a test writes it: 5m, 1h30m, 90s.
+func short(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}

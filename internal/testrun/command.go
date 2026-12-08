@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	reasonr "github.com/tycheg/reasonr-compiler"
 	"github.com/tycheg/reasonr-engine/kind"
@@ -25,6 +27,9 @@ type Env struct {
 	// Web is the web driver (port.TestDriver of the web module, linked by
 	// the binary) or nil: the core does not depend on a browser.
 	Web kind.TestDriver
+	// Manual is the manual driver (plan 0036): a person clicks the tests
+	// through the apps; nil — none.
+	Manual kind.TestDriver
 	// Serve starts a test mode server of the module module with the
 	// configuration config ("" — everything in memory) for the api and web
 	// drivers without --url; stop stops it and returns the server log. nil
@@ -33,7 +38,7 @@ type Env struct {
 }
 
 // Drivers are the --driver drivers.
-var Drivers = []string{"memory", "api", "mcp", "web", "mobile"}
+var Drivers = []string{"memory", "api", "mcp", "web", "manual", "mobile"}
 
 // Command is reasonrd test [--driver memory,api,web] [--url address |
 // --config engine.yaml] [--extension name] [--run regexp] [--format
@@ -60,6 +65,9 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	impactPath := fl.String("impact", "", "only the tests from a reasonr impact --format json report (instead of --affected)")
 	if env.Web != nil {
 		env.Web.Flags(fl)
+	}
+	if env.Manual != nil {
+		env.Manual.Flags(fl)
 	}
 	if err := fl.Parse(args); err != nil {
 		return 2
@@ -98,6 +106,9 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	if slices.Contains(drivers, "web") {
 		defer env.Web.Close()
 	}
+	if slices.Contains(drivers, "manual") {
+		defer env.Manual.Close()
+	}
 	opts := Options{CheckDeterminism: *determinism, Seed: *seed, Coverage: cov}
 	if *runRe != "" {
 		re, err := regexp.Compile(*runRe)
@@ -108,12 +119,18 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 		opts.Run = re
 	}
 	opts.Parallel = *parallel // each test on its own engine or in its own tenant
+	if slices.Contains(drivers, "manual") {
+		opts.Parallel = 1 // a person does one test at a time
+	}
 
 	args = fl.Args()
 	if len(args) == 0 {
 		args = []string{"."}
 	}
-	ctx := context.Background()
+	// Ctrl-C ends the run: a manual one waits for a person, and the server in
+	// this process catches the signal too.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
 	if *serveQueue {
 		return coordinate(ctx, args, drivers, *ext, opts, *listen, *format, *verbose, stdout, stderr)
 	}
@@ -232,6 +249,9 @@ func parseDrivers(list string, env Env, stderr io.Writer) ([]string, int) {
 			return nil, 2
 		case d == "mobile":
 			fmt.Fprintln(stderr, "reasonr: there is no mobile driver yet")
+			return nil, 2
+		case d == "manual" && env.Manual == nil:
+			fmt.Fprintln(stderr, "reasonr: this binary has no manual driver")
 			return nil, 2
 		case d == "web" && env.Web == nil:
 			fmt.Fprintln(stderr, "reasonr: --driver web needs a binary that links the web driver (github.com/tycheg/reasonr-web/driver), as reasonrd does")
@@ -387,6 +407,14 @@ func modelDrivers(ctx context.Context, m *reasonr.Model, model string, drivers [
 				}
 				return d, func() { _ = d.Close(context.WithoutCancel(ctx)) }, nil
 			}})
+		case "manual":
+			api := func(ctx context.Context) (kind.TestAPI, error) { return NewHTTPDriver(ctx, url, model, m.Schema()) }
+			runs, err := env.Manual.Model(ctx, m, model, url, api)
+			if err != nil {
+				fmt.Fprintf(stderr, "reasonr: %s: %v\n", dir, err)
+				return nil, nil, true
+			}
+			out = append(out, Driver{Name: name, New: runs.New, Runs: runs.Runs})
 		case "web":
 			api := func(ctx context.Context) (kind.TestAPI, error) { return NewHTTPDriver(ctx, url, model, m.Schema()) }
 			runs, err := env.Web.Model(ctx, m, model, url, api)
