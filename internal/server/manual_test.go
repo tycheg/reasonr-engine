@@ -31,6 +31,9 @@ aggregate Box
 
   @create
   command(Customer) Add(boxName string)
+    if boxName == ""
+      noName()
+      return
     added(boxName: boxName, by: me)
 
   command(Customer) Rename(boxName string)
@@ -47,6 +50,7 @@ aggregate Box
     name = boxName
 
   error notFound
+  error noName
 
   query(Customer) Mine(pageReq PageRequest) page<Shown>
     return [Box]
@@ -123,13 +127,14 @@ func TestManual(t *testing.T) {
 	}()
 	board := "http://" + addr + "/_manual/"
 	type stepState struct {
-		N      int
-		Kind   string
-		Method string
-		Status string
-		By     string
-		Auth   string
-		Places []struct {
+		N        int
+		Kind     string
+		Method   string
+		Status   string
+		By       string
+		Auth     string
+		Rejected []string
+		Places   []struct {
 			App, Screen, Name string
 			Node              int
 		}
@@ -191,20 +196,31 @@ func TestManual(t *testing.T) {
 	}
 	post("start", `{"mode":"steps"}`)
 
-	// The person adds the box in the app, as the step's customer.
+	// The person adds the box in the app, as the step's customer: first
+	// with no name, which the command rejects and the test does not expect
+	// — not the step —, then as the test does.
 	wait("the given step", func() bool { return st.Waiting == 1 })
 	p := st.Steps[0].Places[0]
-	req, _ := http.NewRequest("POST", st.URL+"/app/Shop/Boxes/"+strconv.Itoa(p.Node), strings.NewReader(`{"args":{"boxName":"Tools"}}`))
-	req.Header.Set("Authorization", st.Steps[0].Auth)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	add := func(args, want string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", st.URL+"/app/Shop/Boxes/"+strconv.Itoa(p.Node), strings.NewReader(args))
+		req.Header.Set("Authorization", st.Steps[0].Auth)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("the person's command: %s", body)
+		}
 	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if !strings.Contains(string(body), `"accepted"`) {
-		t.Fatalf("the person's command: %s", body)
+	add(`{"args":{"boxName":""}}`, `"rejected"`)
+	wait("the rejected attempt", func() bool { return len(st.Steps[0].Rejected) == 1 })
+	if st.Waiting != 1 || st.Steps[0].Status != "waiting" {
+		t.Fatalf("a rejected attempt did the step: %+v", st.Steps[0])
 	}
+	add(`{"args":{"boxName":"Tools"}}`, `"accepted"`)
 
 	// The tester has the system do the when step; the check runs itself.
 	wait("the when step", func() bool { return st.Waiting == 2 })
@@ -230,7 +246,7 @@ func TestManual(t *testing.T) {
 		t.Fatal("the run did not end")
 	}
 	for _, want := range []string{"--- PASS: A customer adds a box and renames it", "the tester: the form is fine",
-		"given Box.Add — by the person at Shop.Boxes:Box.Add", "when Box.Rename — by the system",
+		"given Box.Add — by the person at Shop.Boxes:Box.Add (rejected once: noName())", "when Box.Rename — by the system",
 		"the tester: the Add button is far from the list"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the report has no %q:\n%s", want, out.String())
@@ -244,7 +260,7 @@ func TestManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"1 passed, 0 failed, 0 skipped.", "| A customer adds a box and renames it | base | passed | the form is fine |",
-		"- given `Box.Add` — by the person at `Shop.Boxes:Box.Add`", "  > the Add button is far from the list", "- then `check Box.Details` — by the system"} {
+		"- given `Box.Add` — by the person at `Shop.Boxes:Box.Add` — rejected once: noName()", "  > the Add button is far from the list", "- then `check Box.Details` — by the system"} {
 		if !strings.Contains(string(md), want) {
 			t.Errorf("the notes have no %q:\n%s", want, md)
 		}

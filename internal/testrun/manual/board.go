@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -42,6 +43,13 @@ type step struct {
 	Others  []string `json:"others,omitempty"` // what the person did meanwhile
 	// Comment is the tester's comment on the step, for the report.
 	Comment string `json:"comment,omitempty"`
+	// Expected are the errors the step answers with in the test (from the
+	// preview); Previewed — the step comes from the preview, so Expected is
+	// known. Rejected are a person's attempts the step's command rejected
+	// where the test has it succeed: they do not do the step.
+	Expected  []string `json:"expected,omitempty"`
+	Previewed bool     `json:"-"`
+	Rejected  []string `json:"rejected,omitempty"`
 }
 
 // place is where a person does a step: an app's screen and the place.
@@ -291,6 +299,16 @@ func (b *board) done(n int, by, place, warning string) {
 	b.changed()
 }
 
+// rejected notes a person's attempt at step n that its command rejected.
+func (b *board) rejected(n int, why string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.step(n); s != nil {
+		s.Rejected = append(s.Rejected, why)
+	}
+	b.changed()
+}
+
 // other notes a command a person did that is not step n's.
 func (b *board) other(n int, e testwatch.Entry) {
 	b.mu.Lock()
@@ -530,7 +548,7 @@ func (b *board) report() []testrun.ManualStep {
 	defer b.mu.Unlock()
 	var out []testrun.ManualStep
 	for _, s := range b.st.Steps {
-		if s.Status != "done" && s.Comment == "" {
+		if s.Status != "done" && s.Comment == "" && len(s.Rejected) == 0 {
 			continue
 		}
 		name := s.Method
@@ -541,7 +559,11 @@ func (b *board) report() []testrun.ManualStep {
 		if s.Status != "done" {
 			by = "nobody"
 		}
-		out = append(out, testrun.ManualStep{Section: s.Section, Step: name, By: by, Place: s.Place, Warning: s.Warning, Comment: s.Comment})
+		warning := s.Warning
+		if len(s.Rejected) > 0 {
+			warning = strings.TrimPrefix(warning+"; "+rejections(s.Rejected), "; ")
+		}
+		out = append(out, testrun.ManualStep{Section: s.Section, Step: name, By: by, Place: s.Place, Warning: warning, Comment: s.Comment})
 	}
 	return out
 }
@@ -557,4 +579,29 @@ func (b *board) current() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.st.Current
+}
+
+// rejections tells a person's rejected attempts: "rejected 3 times: noRates
+// (×2), pickupInPast".
+func rejections(rs []string) string {
+	count := map[string]int{}
+	var order []string
+	for _, r := range rs {
+		if count[r] == 0 {
+			order = append(order, r)
+		}
+		count[r]++
+	}
+	parts := make([]string, len(order))
+	for i, r := range order {
+		parts[i] = r
+		if count[r] > 1 {
+			parts[i] += fmt.Sprintf(" (×%d)", count[r])
+		}
+	}
+	times := "once"
+	if len(rs) > 1 {
+		times = fmt.Sprintf("%d times", len(rs))
+	}
+	return "rejected " + times + ": " + strings.Join(parts, ", ")
 }

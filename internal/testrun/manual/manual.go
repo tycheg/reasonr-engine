@@ -322,11 +322,23 @@ func (r *run) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.S
 					r.b.other(v.N, e)
 					continue
 				}
-				stop()
 				st := r.h.NewStep()
 				if err := r.h.Response(st, e.Status, e.Response, call.Caller, call.Arena); err != nil {
 					return nil, err
 				}
+				if len(st.Errors) > 0 && v.Previewed && len(v.Expected) == 0 {
+					// The test has the step succeed: a rejected attempt is not
+					// the step, the person tries again (and a create takes the
+					// test's identifier again).
+					r.b.rejected(v.N, errorsText(e.Response))
+					if mi.Create && call.ID.Kind == reasonr.KindID {
+						if err := r.h.Expect(ctx, call.Arena, call.Entity, mi.Name, actor, call.ID); err != nil {
+							return nil, err
+						}
+					}
+					continue
+				}
+				stop()
 				if err := r.h.Captured(ctx, st); err != nil {
 					return nil, err
 				}
@@ -503,8 +515,16 @@ func (c *recorder) NewID(ctx context.Context, a *reasonr.Arena, t reasonr.TypeRe
 }
 
 func (c *recorder) Command(ctx context.Context, call reasonr.CommandCall) (*reasonr.Step, error) {
-	c.add(c.r.commandStep(call, c.r.system(call)))
-	return c.r.h.Command(ctx, call)
+	v := c.r.commandStep(call, c.r.system(call))
+	c.add(v)
+	st, err := c.r.h.Command(ctx, call)
+	v.Previewed = true
+	if err == nil {
+		for _, e := range st.Errors {
+			v.Expected = append(v.Expected, e.Name)
+		}
+	}
+	return st, err
 }
 
 func (c *recorder) Query(ctx context.Context, call reasonr.QueryCall) (*reasonr.Step, error) {
@@ -536,4 +556,29 @@ func short(d time.Duration) string {
 		s = strings.TrimSuffix(s, "0m")
 	}
 	return s
+}
+
+// errorsText is the errors of a command's answer as a person reads them:
+// noRates(vehicleClass: "").
+func errorsText(response []byte) string {
+	var answer struct {
+		Errors []struct {
+			Name string                     `json:"name"`
+			Args map[string]json.RawMessage `json:"args"`
+		} `json:"errors"`
+	}
+	_ = json.Unmarshal(response, &answer)
+	var out []string
+	for _, e := range answer.Errors {
+		var args []string
+		for k, v := range e.Args {
+			args = append(args, k+": "+string(v))
+		}
+		sort.Strings(args)
+		out = append(out, e.Name+"("+strings.Join(args, ", ")+")")
+	}
+	if len(out) == 0 {
+		return "an error"
+	}
+	return strings.Join(out, ", ")
 }

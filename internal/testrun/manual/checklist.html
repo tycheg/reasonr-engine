@@ -102,7 +102,11 @@ function stepView(s, waiting) {
     kids.push(el("div", { class: "hint" }, "in " + s.places.map((p) => p.app + (p.screen ? " → " + p.screen : "")).join("; ")));
   if (s.args && s.args !== "{}") kids.push(el("div", { class: "hint" }, "values ", el("code", {}, s.args)));
   if (s.status === "done") kids.push(el("div", { class: "by" }, "done by the " + s.by + (s.place ? " at " + s.place : "")));
+  if (s.expected && s.expected.length && s.kind === "command") kids.push(el("div", { class: "hint" }, "the test expects the error " + s.expected.join(", ")));
   if (s.warning) kids.push(el("div", { class: "warn" }, s.warning));
+  if (s.rejected && s.rejected.length)
+    kids.push(el("div", { class: "warn" }, "Rejected " + (s.rejected.length > 1 ? s.rejected.length + " times" : "") + ": " +
+      [...new Set(s.rejected)].join("; ") + (s.status === "done" ? "" : " — not the step: try again, or Run it and comment")));
   if (s.others && s.others.length) kids.push(el("div", { class: "hint" }, "meanwhile: " + s.others.join("; ")));
   if (s.status !== "done" && s.places && s.places.length && !s.system && s.auth)
     kids.push(el("div", { class: "links" }, s.places.slice(0, 2).map((p) =>
