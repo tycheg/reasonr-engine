@@ -62,6 +62,10 @@ type Sessions struct {
 	Client *http.Client // nil — http.DefaultClient
 	Now    func() time.Time
 	Log    *slog.Logger
+	// OnSignIn runs after each sign-in with the access token and its
+	// claims (SignedIn: the model learns the profile); its error is only
+	// logged. nil — nothing.
+	OnSignIn func(ctx context.Context, token string, claims map[string]any) error
 
 	aead    cipher.AEAD
 	once    sync.Once
@@ -244,6 +248,12 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
+	}
+	if s.OnSignIn != nil {
+		claims, _, _ := s.OIDC.Verify(r.Context(), tok.Access)
+		if err := s.OnSignIn(r.Context(), tok.Access, claims); err != nil {
+			s.log().Warn("after the sign-in", "tenant", st.Tenant, "app", st.Client, "error", err.Error())
+		}
 	}
 	if err := s.setCookie(w, SessionCookie, "/", 0, st); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

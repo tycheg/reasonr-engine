@@ -218,8 +218,16 @@ func httpListener(n *config.Node, d registry.Deps) (ports.Listener, error) {
 		}
 		if sess != nil { // the engine signs people in (BFF): /auth/… and the session cookie
 			opts.Sessions = sess
-			opts.Handlers["/auth/"] = func(_ kind.Executor, deps ports.EdgeDeps) http.Handler {
+			// signed_in: the command after each sign-in; "" — none.
+			command, err := n.Get("ui").Get("auth").Get("session").String("signed_in", session.DefaultSignedIn)
+			if err != nil {
+				return nil, err
+			}
+			opts.Handlers["/auth/"] = func(x kind.Executor, deps ports.EdgeDeps) http.Handler {
 				sess.OIDC = findOIDC(deps.Auth)
+				if command != "" { // the model learns the profile after each sign-in
+					sess.OnSignIn = (&session.SignedIn{X: x, Auth: deps.Auth, Command: command}).Call
+				}
 				return sess.Handler()
 			}
 		}
@@ -316,7 +324,7 @@ func sessions(n *config.Node, d registry.Deps) (*session.Sessions, error) {
 	if n == nil {
 		return nil, nil
 	}
-	if err := n.Only("public", "key", "key_env"); err != nil {
+	if err := n.Only("public", "key", "key_env", "signed_in"); err != nil {
 		return nil, err
 	}
 	s := &session.Sessions{Log: d.Logger}

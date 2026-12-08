@@ -1,3 +1,21 @@
-# A user of the identity provider: every signed-in person is one.
+# A user of the identity provider: every signed-in person is one. After
+# each sign-in the engine passes the profile from the token (SignedIn), as
+# the authentication module's User does.
 actor User
   id uuid
+  name string?
+  phone string?
+  emailVerified bool
+
+  command(self) SignedIn(profile Profile)
+    profiled(profile: profile)
+
+  event profiled(profile Profile)
+    name = profile.name
+    phone = profile.phone
+    emailVerified = profile.emailVerified
+
+value Profile
+  name string?
+  phone string?
+  emailVerified bool

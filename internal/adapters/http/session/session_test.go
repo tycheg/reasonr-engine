@@ -37,6 +37,7 @@ type provider struct {
 	refresh  map[string]bool // refresh tokens that are still good
 	issued   atomic.Int32    // access tokens given
 	lifetime time.Duration
+	claims   map[string]any // more claims of the access tokens
 }
 
 type codeGrant struct{ client, challenge, nonce, realm string }
@@ -122,12 +123,22 @@ func (p *provider) token(w http.ResponseWriter, r *http.Request, realm string) {
 	p.mu.Lock()
 	p.refresh[refresh] = true
 	p.mu.Unlock()
-	access := p.sign(map[string]any{"iss": p.issuer(realm), "sub": emma, "sid": "sid-1", "name": "Emma Moore", "roles": []string{"rider"},
-		"exp": now.Add(p.lifetime).Unix(), "iat": now.Unix()})
+	access := p.sign(p.accessClaims(realm))
 	id := p.sign(map[string]any{"iss": p.issuer(realm), "aud": f.Get("client_id"), "sub": emma, "nonce": nonce, "name": "Emma Moore",
 		"exp": now.Add(p.lifetime).Unix()})
 	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": access, "refresh_token": refresh, "id_token": id,
 		"expires_in": int(p.lifetime.Seconds())})
+}
+
+// accessClaims are the claims of Emma's access token in the realm.
+func (p *provider) accessClaims(realm string) map[string]any {
+	now := time.Now()
+	c := map[string]any{"iss": p.issuer(realm), "sub": emma, "sid": "sid-1", "name": "Emma Moore", "roles": []string{"rider"},
+		"exp": now.Add(p.lifetime).Unix(), "iat": now.Unix()}
+	for k, v := range p.claims {
+		c[k] = v
+	}
+	return c
 }
 
 func (p *provider) sign(claims map[string]any) string {
