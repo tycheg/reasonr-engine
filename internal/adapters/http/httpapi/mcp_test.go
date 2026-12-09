@@ -61,11 +61,18 @@ func TestMCP(t *testing.T) {
 	if r := rpc(cust, "other", "4", "tools/call", `{"name":"Ordering.Customer.OrderTaxi","arguments":`+order+`}`); r["isError"] != true {
 		t.Fatalf("a second order: %v", r)
 	}
+	// A query's list is its result, as an object is.
+	found := rpc(admin, "", "6", "tools/call", `{"name":"Ordering.Customer.FindByPhone","arguments":{"phoneNumber":"+79990000000"}}`)
+	if rows, _ := found["structuredContent"].(map[string]any)["result"].([]any); found["isError"] != false || len(rows) != 1 {
+		t.Fatalf("FindByPhone: %v", found)
+	}
 }
 
 // TestProtectedResource: the MCP resource metadata names the authorization
 // servers; an issuer per tenant ({tenant}, a realm per tenant) is that of
-// the tenant the request names, the default one else.
+// the tenant the request names, the default one else. An agent without a
+// token is refused from initialize on, with the metadata's address, so it
+// signs in before it starts.
 func TestProtectedResource(t *testing.T) {
 	e, _ := newEnv(t)
 	for path, want := range map[string]string{
@@ -77,5 +84,17 @@ func TestProtectedResource(t *testing.T) {
 		if r.status != 200 || string(b) != want {
 			t.Errorf("%s: %d %s", path, r.status, b)
 		}
+	}
+	for path, want := range map[string]string{
+		"/mcp":             `/.well-known/oauth-protected-resource"`,
+		"/mcp?tenant=acme": `/.well-known/oauth-protected-resource?tenant=acme"`,
+	} {
+		r := e.do("POST", path, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)
+		if h := r.header.Get("WWW-Authenticate"); r.status != 401 || !strings.HasPrefix(h, `Bearer resource_metadata="http://`) || !strings.HasSuffix(h, want) {
+			t.Errorf("%s without a token: %d %q", path, r.status, h)
+		}
+	}
+	if r := e.do("POST", "/mcp", as("Customer", c1), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`); r.status != 200 || r.header.Get("WWW-Authenticate") != "" {
+		t.Errorf("initialize with a token: %d %v", r.status, r.header)
 	}
 }

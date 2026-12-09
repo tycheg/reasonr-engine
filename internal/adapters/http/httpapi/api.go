@@ -132,8 +132,12 @@ func credentials(r *http.Request, h string) ports.Credentials {
 	return cred
 }
 
+// unauthorized answers 401; a challenge the route set (MCP's, naming the
+// resource metadata) is kept.
 func unauthorized(w http.ResponseWriter, msg string) {
-	w.Header().Set("WWW-Authenticate", "Bearer")
+	if w.Header().Get("WWW-Authenticate") == "" {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
 	http.Error(w, msg, http.StatusUnauthorized)
 }
 

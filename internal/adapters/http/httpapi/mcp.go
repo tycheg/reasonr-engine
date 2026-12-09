@@ -61,6 +61,19 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request, c *call) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	// Every request needs the caller's credentials, initialize too: an agent
+	// without a token, or with an expired one, gets 401 naming the resource
+	// metadata, and signs in by it (the MCP authorization).
+	a := reasonr.GetArena()
+	defer reasonr.PutArena(a)
+	if len(s.opts.Issuers) > 0 {
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.resourceMetadata(r)+`"`)
+	}
+	_, caller, sc, ok := s.authenticate(w, r, c, a, false)
+	if !ok {
+		return
+	}
+	w.Header().Del("WWW-Authenticate")
 	switch req.Method {
 	case "initialize":
 		var p struct {
@@ -83,12 +96,6 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request, c *call) {
 	case "ping":
 		rpcReply(w, req.ID, map[string]any{}, nil)
 	case "tools/list":
-		a := reasonr.GetArena()
-		defer reasonr.PutArena(a)
-		_, caller, sc, ok := s.authenticate(w, r, c, a, false)
-		if !ok {
-			return
-		}
 		rpcReply(w, req.ID, map[string]any{"tools": tools(sc, caller)}, nil)
 	case "tools/call":
 		s.mcpCall(w, r, req)
@@ -201,13 +208,12 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req rpcRequest)
 	rec := httptest.NewRecorder()
 	s.apiHandler().ServeHTTP(rec, in)
 	var out map[string]any
-	if json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+	switch {
+	case rec.Code == http.StatusOK && query: // any JSON: an object, a list, a value
+		out = map[string]any{"result": json.RawMessage(rec.Body.Bytes())}
+	case json.Unmarshal(rec.Body.Bytes(), &out) != nil:
 		rpcReply(w, req.ID, nil, &rpcError{Code: -32603, Message: strings.TrimSpace(rec.Body.String())})
 		return
-	}
-	switch {
-	case rec.Code == http.StatusOK && query:
-		out = map[string]any{"result": json.RawMessage(rec.Body.Bytes())}
 	case rec.Code == http.StatusOK, out["status"] == "rejected":
 	case rec.Code == http.StatusNotFound:
 		rpcReply(w, req.ID, nil, &rpcError{Code: -32602, Message: "no tool " + p.Name})
@@ -257,10 +263,6 @@ func rpcReply(w http.ResponseWriter, id json.RawMessage, result any, rerr *rpcEr
 // protectedResource is the protected resource metadata (RFC 9728) for MCP
 // clients: where to get a token; the server itself is the resource server.
 func (s *Server) protectedResource(w http.ResponseWriter, r *http.Request) {
-	scheme := "https"
-	if r.TLS == nil {
-		scheme = "http"
-	}
 	// An issuer per tenant ({tenant}, a realm per tenant) is the tenant's
 	// the request names: ?tenant= or X-Reasonr-Tenant, the default one else.
 	tenant := cmp.Or(r.URL.Query().Get("tenant"), r.Header.Get("X-Reasonr-Tenant"), string(port.DefaultTenant))
@@ -269,9 +271,27 @@ func (s *Server) protectedResource(w http.ResponseWriter, r *http.Request) {
 		servers[i] = strings.Replace(iss, "{tenant}", tenant, 1)
 	}
 	b, _ := json.Marshal(map[string]any{
-		"resource":                 scheme + "://" + r.Host + "/mcp",
+		"resource":                 origin(r) + "/mcp",
 		"authorization_servers":    servers,
 		"bearer_methods_supported": []string{"header"},
 	})
 	writeJSON(w, http.StatusOK, b)
+}
+
+// resourceMetadata is the address of the protected resource metadata for
+// a request to /mcp, with the tenant it names.
+func (s *Server) resourceMetadata(r *http.Request) string {
+	u := origin(r) + "/.well-known/oauth-protected-resource"
+	if t := cmp.Or(r.URL.Query().Get("tenant"), r.Header.Get("X-Reasonr-Tenant")); t != "" {
+		u += "?tenant=" + url.QueryEscape(t)
+	}
+	return u
+}
+
+// origin is the scheme and the host the request came to.
+func origin(r *http.Request) string {
+	if r.TLS == nil {
+		return "http://" + r.Host
+	}
+	return "https://" + r.Host
 }
