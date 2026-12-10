@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Basis** | [RFC-0001](https://github.com/tycheg/reasonr-compiler/blob/main/docs/rfc/0001-reasonr-language/README.md), stage 3 of the implementation plan (§38): "PostgreSQL engine + HTTP API"; the author's requirement — the engine is assembled from interchangeable components (stores, transports, buses, telemetry), and the abstractions are reused by other engine kinds |
+| **Basis** | [RFC-0001](https://github.com/tycheg/reasonr-docs/blob/main/06-specification/rfc/README.md), stage 3 of the implementation plan (§38): "PostgreSQL engine + HTTP API"; the author's requirement — the engine is assembled from interchangeable components (stores, transports, buses, telemetry), and the abstractions are reused by other engine kinds |
 | **Status** | Approved 2026-10-04 with all the decisions of [§2](#2-decisions-to-approve) (decision 10 — in the author's wording); the RFC changes ([§18](#18-what-changes-in-the-rfc)) are made at the start of the implementation. Done; progress — [0003-engine-progress.md](0003-engine-progress.md) |
 | **Date** | 2026-10-04 |
 | **Implementation language** | Go 1.23+ |
