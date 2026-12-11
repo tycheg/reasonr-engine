@@ -198,7 +198,7 @@ type Host interface {
 
 // Maintainer is an executor that runs the data operations of reasonrd:
 // a data migration of a tenant (reasonrd migrate --run) and forgetting
-// subjects again (reasonrd pii replay). A kernel is; an executor of
+// subjects again (reasonrd sensitive replay). A kernel is; an executor of
 // another kind may be.
 type Maintainer interface {
 	Migrate(ctx context.Context, tenant port.Tenant, name string) error

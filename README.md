@@ -56,6 +56,7 @@ reasonrd demo load "A week of rides in Moscow" --tenant demo --config engine.yam
 reasonrd perf smoke taxi/src                             # the performance test peak.perf.rr (RFC §27.6)
 reasonrd perf capacity --config engine.yaml taxi/src     # the rate limit on the configuration's adapters
 reasonrd mcp --stdio --as actor=Customer:<id> taxi/src   # MCP for an agent (Claude Code, MCP Inspector)
+reasonrd mcp --dev taxi/src                              # the tools of the model's authors over MCP: check, format, test, run
 ```
 
 `reasonrd test --driver web` is the test driver of the [web repository](https://github.com/tycheg/reasonr-web) that `reasonrd` links (`kind.RegisterDriver`); the browser — `reasonrd web install`. The core does not depend on a browser.
@@ -151,9 +152,9 @@ curl -X POST localhost:8080/_test/default/fakes/Matching/Setup -d '{"freeDrivers
 
 Requests go to the fakes through the delivery queue, and the fakes' calls of model commands run with the system role; the errors of these commands go to the server log. Until a fake is created, a request is only logged. The timers of ordinary tenants in `--test` fire by the system clock; the ephemeral tenants of `reasonrd test --driver api` live by virtual clocks, and the test API runs their fakes as a cascade at the end of a step.
 
-## Personal data
+## Sensitive data
 
-The engine stores `personal` fields and parameters (RFC §20) encrypted. Values are encrypted with AES-256-GCM under the subject key; the subject key is wrapped with the tenant key, and that one with a master key in a KMS, which is not in the database. Search and uniqueness on personal fields go through blind indexes. Ciphertexts are everywhere values go: rows, the outbox, timers, responses by retry key, the event store, asynchronous projections. Values never reach logs or the bus. `forget` in a command destroys the subject key and erases its fields in the same transaction: the data is unreadable everywhere, and its unique values are free at once.
+The engine stores `@sensitive` fields and parameters (RFC §20: personal data, tokens, secrets) encrypted. Values are encrypted with AES-256-GCM under the subject key; the subject key is wrapped with the tenant key, and that one with a master key in a KMS, which is not in the database. Search and uniqueness on sensitive fields go through blind indexes. Ciphertexts are everywhere values go: rows, the outbox, timers, responses by retry key, the event store, asynchronous projections. Values never reach logs or the bus. `forget` in a command destroys the subject key and erases its fields in the same transaction: the data is unreadable everywhere, and its unique values are free at once.
 
 ```yaml
 crypto:
@@ -163,15 +164,15 @@ crypto:
   forget_log: audit        # the forget journal — in a store outside the main database
 ```
 
-- Without `crypto`, a server with personal data in the model does not start (check C0007). The exception is `--test`: the master key is random, in memory.
+- Without `crypto`, a server with sensitive data in the model does not start (check C0007). The exception is `--test`: the master key is random, in memory.
 - `reasonrd check` warns (C0009) if the forget journal is not kept or is in the main database.
-- **Restoring from a backup.** A backup of the main database holds the keys of subjects forgotten after it. So the forget journal lives in another database that is not restored together with the main one. The order: restore the main database; before starting the servers, run `reasonrd pii replay --since <backup time>` — it repeats the forgets written after the backup; start the servers.
-- **Master key rotation:** `reasonrd pii rotate --from old.yaml` rewraps the tenant keys with the key from `crypto.kms` of the current configuration (`old.yaml` is the configuration with the previous one). Without `--from` — with a new version of the key of the same KMS, for example after `vault write -f transit/keys/reasonr/rotate`. The data is not re-encrypted, the servers do not stop.
-- **Migrations.** When a field becomes or stops being `personal`, `reasonrd migrate` (and the server start) encrypts or decrypts the values in rows and rebuilds the blind indexes. Events already written to the outbox and the journal stay as they were (a limitation, RFC §32).
+- **Restoring from a backup.** A backup of the main database holds the keys of subjects forgotten after it. So the forget journal lives in another database that is not restored together with the main one. The order: restore the main database; before starting the servers, run `reasonrd sensitive replay --since <backup time>` — it repeats the forgets written after the backup; start the servers.
+- **Master key rotation:** `reasonrd sensitive rotate --from old.yaml` rewraps the tenant keys with the key from `crypto.kms` of the current configuration (`old.yaml` is the configuration with the previous one). Without `--from` — with a new version of the key of the same KMS, for example after `vault write -f transit/keys/reasonr/rotate`. The data is not re-encrypted, the servers do not stop.
+- **Migrations.** When a field becomes or stops being `@sensitive`, `reasonrd migrate` (and the server start) encrypts or decrypts the values in rows and rebuilds the blind indexes. Events already written to the outbox and the journal stay as they were (a limitation, RFC §32).
 
 ```bash
-reasonrd pii replay --config engine.yaml --model taxi/src --since 2026-10-01T03:00:00Z
-reasonrd pii rotate --config engine.yaml --model taxi/src --from engine.old.yaml
+reasonrd sensitive replay --config engine.yaml --model taxi/src --since 2026-10-01T03:00:00Z
+reasonrd sensitive rotate --config engine.yaml --model taxi/src --from engine.old.yaml
 ```
 
 ## Feature flags
@@ -299,7 +300,7 @@ The builder takes the binary's Go (`GOTOOLCHAIN`), platform, `-trimpath`, tags a
 | `internal/dispatch` | The effect stream: cursors, leases, retries, dead letters; asynchronous projections, the event store; the bus from the event store (`Bus`) and notifications without guarantees (`Notifier`); parallel sending of external requests with retries (`Sender`) |
 | `internal/rows` | Lays a model out for a row store of another repository (the byte-level ports of `port`): tables and key columns, encryption and blind keys, the outbox, timer and request records, schema rewrites |
 | `internal/storekit` | The shared parts of `rows` and the in-memory store: paths, search conditions and order, cursors, projection operations, encryption of records, the outbox and responses by key |
-| `internal/pii` | Personal data keys: the `memory` and `local` KMS, tenant and subject keys with a cache, AES-256-GCM, blind indexes, master key rotation |
+| `internal/pii` | Sensitive data keys: the `memory` and `local` KMS, tenant and subject keys with a cache, AES-256-GCM, blind indexes, master key rotation |
 | `internal/bus` | The bus message format: CloudEvents 1.0, binary mode; ready messages |
 | `internal/codecs` | The built-in `json` codec and the walker of values for codec adapters |
 | `internal/config`, `internal/builtin`, `internal/registry`, `internal/kindreg` | `engine.yaml`; the built-in adapters; the engine's registry (the built-in adapters with the full `Deps`, the plugins of `port/registry`, the kinds and drivers of `kind`) |

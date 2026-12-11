@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -19,24 +18,6 @@ import (
 	"github.com/tycheg/reasonr-engine/internal/testmodels"
 	plugin "github.com/tycheg/reasonr-engine/port/registry"
 )
-
-// syncBuffer is the server log the test reads.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
 
 // TestServer: reasonrd by engine.yaml with the taxi model (base and acme)
 // serves the API and stops gracefully.

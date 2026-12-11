@@ -58,7 +58,11 @@ type Engine struct {
 var _ kind.TestDriver = (*Engine)(nil)
 
 // New returns the driver; the checklist's address is printed to stderr.
-func New() *Engine { return &Engine{out: os.Stderr} }
+func New() *Engine { return NewTo(os.Stderr) }
+
+// NewTo is New that writes the checklist's address to out, as a run the
+// tools server for agents starts does (reasonrd mcp --dev).
+func NewTo(out io.Writer) *Engine { return &Engine{out: out} }
 
 func (e *Engine) Name() string { return "manual" }
 

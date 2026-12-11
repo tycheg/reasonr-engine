@@ -10,7 +10,7 @@ import (
 	"github.com/tycheg/reasonr-engine/port"
 )
 
-// Forget forgets subjects outside a model command — reasonrd pii replay
+// Forget forgets subjects outside a model command — reasonrd sensitive replay
 // after the main database is restored from a backup (RFC §20.3): one unit
 // of work with UnitOfWork.Forget. The store destroys the subject keys and
 // erases their data, the effect stream erases the data of asynchronous

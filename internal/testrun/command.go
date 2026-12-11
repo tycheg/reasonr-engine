@@ -46,6 +46,12 @@ var Drivers = []string{"memory", "api", "mcp", "web", "manual", "mobile"}
 // text|json] [-v] [--check-determinism] [--parallel N]
 // [path[:line] ...].
 func Command(args []string, stdout, stderr io.Writer, env Env) int {
+	return CommandContext(context.Background(), args, stdout, stderr, env)
+}
+
+// CommandContext is Command that ends when ctx is done, as a manual run
+// started by the tools server for agents is (reasonrd mcp --dev).
+func CommandContext(ctx context.Context, args []string, stdout, stderr io.Writer, env Env) int {
 	fl := flag.NewFlagSet("test", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	ext := fl.String("extension", "", "only the tests of the model with the extension (the base ones except exclude test, and the extension's) or base — only the base one; by default — every model")
@@ -134,7 +140,7 @@ func Command(args []string, stdout, stderr io.Writer, env Env) int {
 	}
 	// Ctrl-C ends the run: a manual one waits for a person, and the server in
 	// this process catches the signal too.
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	if *serveQueue {
 		return coordinate(ctx, args, drivers, *ext, opts, *listen, *format, *verbose, stdout, stderr)

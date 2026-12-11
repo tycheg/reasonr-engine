@@ -12,8 +12,8 @@
 //	reasonrd topics --model <module> [--config engine.yaml] [--test] [--format text|json]
 //	reasonrd timers retry --model <module> [--config engine.yaml] [--tenant <tenant>]
 //	reasonrd dispatch retry --model <module> [--config engine.yaml] [--consumer <consumer>]
-//	reasonrd pii rotate --model <module> [--config engine.yaml] [--from <engine.yaml with the previous crypto.kms>]
-//	reasonrd pii replay --model <module> [--config engine.yaml] --since <backup time>
+//	reasonrd sensitive rotate --model <module> [--config engine.yaml] [--from <engine.yaml with the previous crypto.kms>]
+//	reasonrd sensitive replay --model <module> [--config engine.yaml] --since <backup time>
 //	reasonrd feature list|on|off|log [<flag>] --model <module> [--config engine.yaml] [level]
 //
 // The package imports no adapters with external drivers: the binary
@@ -90,8 +90,11 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 		return migrate(ctx, args, stderr)
 	case "topics":
 		return topics(args, stdout, stderr)
+	case "sensitive":
+		return sensitiveCommand(ctx, args, stderr)
 	case "pii":
-		return piiCommand(ctx, args, stderr)
+		fmt.Fprintln(stderr, "reasonrd: pii is now reasonrd sensitive (rotate, replay)")
+		return 2
 	case "feature":
 		return featureCommand(ctx, args, stdout, stderr)
 	case "test":
@@ -115,7 +118,7 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, ready
 		return run(ctx, args, stdout, stderr)
 	}
 	names := append([]string{"serve", "dev", "migrate", "test", "check", "openapi", "topics",
-		"pii rotate", "pii replay", "feature", "api usage", "mcp", "demo", "perf", "test-worker"}, commandNames()...)
+		"sensitive rotate", "sensitive replay", "feature", "api usage", "mcp", "demo", "perf", "test-worker"}, commandNames()...)
 	fmt.Fprintf(stderr, "reasonrd: unknown command %q (%s)\n", cmd, strings.Join(names, ", "))
 	return 2
 }

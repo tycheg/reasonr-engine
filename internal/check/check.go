@@ -34,8 +34,8 @@ const (
 	NoSystem     = "C0005" // a system in integrations that the models do not have
 	// C0006 (a bus.publish event the models do not have) is retired with
 	// bus.publish: every event is published (RFC §31).
-	NoKMS        = "C0007" // personal data without crypto.kms
-	NoPersonal   = "C0008" // personal data in a store that does not encrypt it
+	NoKMS        = "C0007" // sensitive data without crypto.kms
+	NoPersonal   = "C0008" // sensitive data in a store that does not encrypt it
 	NoForgetLog  = "C0009" // the forget journal is not kept or is in the main store
 	FakeNoTest   = "C0010" // the fake integration transport outside test mode
 	AnyNoSystems = "C0011" // JWT with tenant.any, but the models' external systems have no roles
@@ -382,7 +382,7 @@ func (c *checker) personal(models map[string]*reasonr.Model, opts Options) {
 	}
 	cfg := c.cfg
 	if cfg.Crypto.KMS == nil && !opts.Test {
-		c.add(NoKMS, "error", cfg.Line("crypto"), "the models have personal data, but crypto.kms is not set: the store cannot write it")
+		c.add(NoKMS, "error", cfg.Line("crypto"), "the models have sensitive data, but crypto.kms is not set: the store cannot write it")
 	}
 	store := func(name, what string, line int) {
 		n := cfg.Stores[name]
@@ -391,7 +391,7 @@ func (c *checker) personal(models map[string]*reasonr.Model, opts Options) {
 		}
 		typ := config.Type(n)
 		if has, known := registry.StoreHas(typ, registry.PersonalData); known && !has {
-			c.add(NoPersonal, "error", line, "%s: store %q (type: %s) does not encrypt personal data", what, name, typ)
+			c.add(NoPersonal, "error", line, "%s: store %q (type: %s) does not encrypt sensitive data", what, name, typ)
 		}
 	}
 	store(cfg.State, "state", cfg.Line("state"))
@@ -415,7 +415,7 @@ func (c *checker) personal(models map[string]*reasonr.Model, opts Options) {
 	}
 	switch cfg.Crypto.ForgetLog {
 	case "":
-		c.add(NoForgetLog, "warning", cfg.Line("crypto"), "crypto.forget_log is not set: restoring the main database from a backup brings forgotten subjects back (reasonrd pii replay)")
+		c.add(NoForgetLog, "warning", cfg.Line("crypto"), "crypto.forget_log is not set: restoring the main database from a backup brings forgotten subjects back (reasonrd sensitive replay)")
 	case cfg.State:
 		c.add(NoForgetLog, "warning", cfg.Line("crypto", "forget_log"), "the forget journal is in the main store %q: a backup of the main database brings back both the forgotten subjects and a journal without them", cfg.State)
 	}

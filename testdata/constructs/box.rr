@@ -27,9 +27,9 @@ value BoxStats
 
 actor Keeper
   id uuid
-  @personal name string?
+  @sensitive name string?
 
-  command(self) Join(@personal keeperName string)
+  command(self) Join(@sensitive keeperName string)
     joined(keeperName: keeperName)
 
   command(self) Leave()
@@ -39,7 +39,7 @@ actor Keeper
   command ping(boxId Box.Id)
     pinged(boxId: boxId)
 
-  event joined(@personal keeperName string?)
+  event joined(@sensitive keeperName string?)
     name = keeperName
 
   event left()

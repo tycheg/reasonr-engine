@@ -35,10 +35,25 @@ func TestMCP(t *testing.T) {
 			t.Fatalf("the customer's tools/list has no %s", want)
 		}
 	}
-	for _, not := range []string{`"Dispatch.Driver.Register"`, `"Ordering.Order.List"`} {
+	for _, not := range []string{`"Dispatch.Driver.Register"`, `"Ordering.Order.List"`, `"Ordering.Customer.Forget"`} {
 		if strings.Contains(names, not) {
-			t.Fatalf("the customer's tools/list has someone else's %s", not)
+			t.Fatalf("the customer's tools/list has someone else's or a hidden %s", not)
 		}
+	}
+	// The description is @mcp.
+	described := false
+	for _, tool := range list["tools"].([]any) {
+		if tool := tool.(map[string]any); tool["name"] == "Ordering.Customer.Profile" {
+			described = tool["description"] == "The signed-in customer's phone and whether they are blocked."
+		}
+	}
+	if !described {
+		t.Fatal("Profile has no @mcp description")
+	}
+	// @mcp(hidden) is no tool, even called by name.
+	hidden := e.do("POST", "/mcp", cust, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"Ordering.Customer.Forget","arguments":{"id":"`+c1+`"}}}`, "Mcp-Session-Id", session)
+	if !strings.Contains(hidden.raw, "no tool Ordering.Customer.Forget") {
+		t.Fatalf("a hidden tool called: %s", hidden.raw)
 	}
 	call := func(id, name, args string) map[string]any {
 		return rpc(cust, session, id, "tools/call", `{"name":"`+name+`","arguments":`+args+`}`)

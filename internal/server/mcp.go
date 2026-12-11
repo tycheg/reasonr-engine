@@ -15,6 +15,7 @@ import (
 
 // mcpCommand is reasonrd mcp --stdio --as caller [--config file] [module]:
 // the model's MCP server for an agent on a developer machine (RFC §31.3.2).
+// With --dev it is the tools server of the model's authors (toolsCommand).
 // The engine is as in reasonrd dev (test mode, in memory without
 // --config); the agent's JSON-RPC messages go line by line from stdin to
 // its POST /mcp from the caller --as (actor=Customer:<id> or role=admin),
@@ -23,13 +24,25 @@ func mcpCommand(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	fl := flag.NewFlagSet("reasonrd mcp", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	stdio := fl.Bool("stdio", false, "the stdio transport: JSON-RPC line by line on stdin and stdout")
+	devTools := fl.Bool("dev", false, "the tools of the model's authors instead of the model: check, format, test, run (stdio)")
 	as := fl.String("as", "", "the caller: actor=<Actor>:<id> or role=<role> (tenant=<tenant>)")
 	cfg := fl.String("config", "", "the engine configuration; by default everything is in memory")
+	ui := fl.String("ui", "", "--dev: an own web runtime build for the dev server and manual tests")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
+	if *devTools {
+		rest := fl.Args()
+		if *cfg != "" {
+			rest = append([]string{"--config", *cfg}, rest...)
+		}
+		if *ui != "" {
+			rest = append([]string{"--ui", *ui}, rest...)
+		}
+		return toolsCommand(ctx, rest, stdin, stdout, stderr)
+	}
 	if !*stdio || *as == "" || fl.NArg() > 1 {
-		fmt.Fprintln(stderr, "reasonrd mcp --stdio --as actor=<Actor>:<id> [--config file] [module]")
+		fmt.Fprintln(stderr, "reasonrd mcp --stdio --as actor=<Actor>:<id> [--config file] [module]\nreasonrd mcp --dev [--config file] [--ui dir] [module]")
 		return 2
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

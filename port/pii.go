@@ -55,7 +55,7 @@ type KeyStore interface {
 }
 
 // TenantKeyRotator is a key store that can rewrap tenant keys with a new
-// master key (reasonrd pii rotate, RFC §20).
+// master key (reasonrd sensitive rotate, RFC §20).
 type TenantKeyRotator interface {
 	// TenantKeys returns the wrapped keys of every tenant.
 	TenantKeys(ctx context.Context) (map[Tenant][]byte, error)

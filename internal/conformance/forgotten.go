@@ -410,7 +410,7 @@ func testPersonalSeparate(t *testing.T, sf Factory) {
 	}
 }
 
-// testPersonalRotate: master key rotation (reasonrd pii rotate) rewraps
+// testPersonalRotate: master key rotation (reasonrd sensitive rotate) rewraps
 // the tenant keys in the store: data reads with keys unwrapped by the new
 // master key and does not read with the previous one; a repeated rotation
 // changes nothing.

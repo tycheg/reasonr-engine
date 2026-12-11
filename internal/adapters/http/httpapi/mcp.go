@@ -105,7 +105,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request, c *call) {
 }
 
 // tools are the caller's tools: public commands and queries whose access
-// the caller can pass (like UI places), by name.
+// the caller can pass (like UI places), by name; @mcp(hidden) keeps one out.
 func tools(sc *reasonr.Schema, caller reasonr.Caller) []map[string]any {
 	out := []map[string]any{}
 	for i := range sc.Types {
@@ -116,7 +116,7 @@ func tools(sc *reasonr.Schema, caller reasonr.Caller) []map[string]any {
 		for j := range ti.Methods {
 			mi := &ti.Methods[j]
 			switch {
-			case !mi.Public, mi.Kind != reasonr.MethodCommand && mi.Kind != reasonr.MethodQuery,
+			case !mi.Public, mi.MCPHidden, mi.Kind != reasonr.MethodCommand && mi.Kind != reasonr.MethodQuery,
 				mi.Kind == reasonr.MethodQuery && mi.Result == nil, !mayCall(sc, mi, caller):
 				continue
 			}
@@ -167,6 +167,11 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req rpcRequest)
 		return
 	}
 	typ, name := p.Name[:i], p.Name[i+1:]
+	mi := s.method(r, typ, name)
+	if mi != nil && mi.MCPHidden { // @mcp(hidden): not a tool
+		rpcReply(w, req.ID, nil, &rpcError{Code: -32602, Message: "no tool " + p.Name})
+		return
+	}
 	args := p.Arguments
 	if args == nil {
 		args = map[string]json.RawMessage{}
@@ -181,7 +186,7 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req rpcRequest)
 		}
 		body, _ := json.Marshal(args)
 		in = httptest.NewRequest(http.MethodPost, "/api/"+url.PathEscape(typ)+"/"+url.PathEscape(text)+"/"+url.PathEscape(name), bytes.NewReader(body))
-	} else if s.isCommand(r, typ, name) {
+	} else if mi != nil && mi.Kind == reasonr.MethodCommand {
 		body, _ := json.Marshal(args)
 		in = httptest.NewRequest(http.MethodPost, "/api/"+url.PathEscape(typ)+"/"+url.PathEscape(name), bytes.NewReader(body))
 	} else {
@@ -231,22 +236,23 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req rpcRequest)
 }
 
 // isCommand reports whether the method is a command (a create command has no id).
-func (s *Server) isCommand(r *http.Request, typ, name string) bool {
+// method returns a method of the caller's model, or nil.
+func (s *Server) method(r *http.Request, typ, name string) *reasonr.MethodInfo {
 	a := reasonr.GetArena()
 	defer reasonr.PutArena(a)
 	if s.auth == nil {
-		return false
+		return nil
 	}
 	tenant, _, err := s.auth.Authenticate(r.Context(), credentials(r, r.Header.Get("Authorization")), a)
 	if err != nil {
-		return false
+		return nil
 	}
 	sc, err := s.x.Schema(tenant)
 	if err != nil {
-		return false
+		return nil
 	}
 	_, mi := sc.Method(typ, name)
-	return mi != nil && mi.Kind == reasonr.MethodCommand
+	return mi
 }
 
 func rpcReply(w http.ResponseWriter, id json.RawMessage, result any, rerr *rpcError) {

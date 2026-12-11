@@ -9,19 +9,19 @@ role support
 
 actor Person
   id uuid
-  @personal phone string?
-  @personal name string?
+  @sensitive phone string?
+  @sensitive name string?
   city string?
 
   @unique(phoneTaken)
   index byPhone(phone)
 
-  command(self) Register(@personal newPhone string, @personal newName string, newCity string)
+  command(self) Register(@sensitive newPhone string, @sensitive newName string, newCity string)
     registered(newPhone: newPhone, newName: newName, newCity: newCity)
     Sms.send(to: newPhone)
     PersonCard(id: PersonCard.Id(id), person: id, title: newName)
 
-  command(self) Rename(@personal newName string)
+  command(self) Rename(@sensitive newName string)
     renamed(newName: newName)
     PersonCard(id: PersonCard.Id(id), person: id, title: newName)
 
@@ -33,51 +33,51 @@ actor Person
     forget(id)
     refused()
 
-  command(self) Remind(@personal note string)
+  command(self) Remind(@sensitive note string)
     let strict = schedule(at: now + 1h, run: remind(text: note))
     let soft = schedule(at: now + 1h, run: remindSoft(text: note))
     reminders(strict: strict, soft: soft)
 
-  command remind(@personal text string)
+  command remind(@sensitive text string)
     reminded(text: text)
 
-  command remindSoft(@personal text string?)
+  command remindSoft(@sensitive text string?)
     remindedSoft(text: text)
 
-  command(self) Call(@personal given string, fail bool)
+  command(self) Call(@sensitive given string, fail bool)
     if fail
       wrongPhone(given: given)
       return
     calling(phone: given)
 
-  event registered(@personal newPhone string?, @personal newName string?, newCity string)
+  event registered(@sensitive newPhone string?, @sensitive newName string?, newCity string)
     phone = newPhone
     name = newName
     city = newCity
 
-  event renamed(@personal newName string?)
+  event renamed(@sensitive newName string?)
     name = newName
 
   event forgotten()
 
   event reminders(strict Timer.Id, soft Timer.Id)
 
-  event reminded(@personal text string?)
+  event reminded(@sensitive text string?)
 
-  event remindedSoft(@personal text string?)
+  event remindedSoft(@sensitive text string?)
 
-  notification calling(@personal phone string)
+  notification calling(@sensitive phone string)
 
   error phoneTaken
   error refused
-  error wrongPhone(@personal given string)
+  error wrongPhone(@sensitive given string)
 
 projection PersonCard
   id Person.Id
   person Person.Id?
-  @personal(person) title string?
+  @sensitive(person) title string?
 
   index byTitle(title)
 
 external Sms
-  request send(@personal to string)
+  request send(@sensitive to string)

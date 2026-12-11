@@ -11,13 +11,13 @@ enum Kind
 
 actor Keeper
   id uuid
-  @personal name string?
+  @sensitive name string?
   code string?
 
   @unique(codeTaken)
   index byCode(code)
 
-  command(self) Join(@personal keeperName string, keeperCode string?)
+  command(self) Join(@sensitive keeperName string, keeperCode string?)
     joined(keeperName: keeperName, keeperCode: keeperCode)
 
   command(self) Leave()
@@ -28,7 +28,7 @@ actor Keeper
     pokeSent(target: other)
     poked(by: id, to: other)
 
-  event joined(@personal keeperName string?, keeperCode string?)
+  event joined(@sensitive keeperName string?, keeperCode string?)
     name = keeperName
     code = keeperCode
 

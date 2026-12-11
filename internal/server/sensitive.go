@@ -14,10 +14,10 @@ import (
 	"github.com/tycheg/reasonr-engine/port"
 )
 
-// Operating personal data (RFC §20).
+// Operating sensitive data (RFC §20).
 
-// piiCommand — reasonrd pii rotate|replay.
-func piiCommand(ctx context.Context, args []string, stderr io.Writer) int {
+// sensitiveCommand — reasonrd sensitive rotate|replay.
+func sensitiveCommand(ctx context.Context, args []string, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "rotate":
@@ -26,8 +26,8 @@ func piiCommand(ctx context.Context, args []string, stderr io.Writer) int {
 			return replayForgets(ctx, args[1:], stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "reasonrd: pii rotate — rewrap tenant keys with a new master key; "+
-		"pii replay --since <time> — repeat forget after restoring from a backup")
+	fmt.Fprintln(stderr, "reasonrd: sensitive rotate — rewrap tenant keys with a new master key; "+
+		"sensitive replay --since <time> — repeat forget after restoring from a backup")
 	return 2
 }
 
@@ -35,7 +35,7 @@ func piiCommand(ctx context.Context, args []string, stderr io.Writer) int {
 // crypto.kms; the previous one is crypto.kms from --from (without it — the
 // same KMS: a new Vault Transit key version).
 func rotateKeys(ctx context.Context, args []string, stderr io.Writer) int {
-	c := newCommon("pii rotate", stderr)
+	c := newCommon("sensitive rotate", stderr)
 	from := c.fs.String("from", "", "engine.yaml with the previous crypto.kms; by default rewrap with the same KMS")
 	if code := c.prepare(ctx, args, stderr, false); code != 0 {
 		return code
@@ -80,7 +80,7 @@ func rotateKeys(ctx context.Context, args []string, stderr io.Writer) int {
 // a backup: otherwise the backup would bring the forgotten back. It runs
 // before the servers start.
 func replayForgets(ctx context.Context, args []string, stderr io.Writer) int {
-	c := newCommon("pii replay", stderr)
+	c := newCommon("sensitive replay", stderr)
 	since := c.fs.String("since", "", "the backup time (RFC 3339): repeat forgets no earlier than it")
 	if code := c.prepare(ctx, args, stderr, false); code != 0 {
 		return code

@@ -419,7 +419,7 @@ func buildFeatures(cfg *config.Config, programs *kernel.Programs, stores map[str
 	return features.New(fs, hub, log), nil
 }
 
-// BuildKMS creates the KMS from the crypto.kms node; reasonrd pii rotate
+// BuildKMS creates the KMS from the crypto.kms node; reasonrd sensitive rotate
 // builds the previous master key the same way.
 func BuildKMS(n *config.Node, deps registry.Deps) (port.KMS, error) {
 	f, err := registry.KMS(config.Type(n))

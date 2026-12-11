@@ -128,19 +128,19 @@ const personalModel = `role admin
 
 actor Person
   id uuid
-  @personal phone string?
+  @sensitive phone string?
 
-  command(self) Register(@personal newPhone string)
+  command(self) Register(@sensitive newPhone string)
     registered(newPhone: newPhone)
     Card(id: Card.Id(id), person: id, phone: newPhone)
 
-  event registered(@personal newPhone string?)
+  event registered(@sensitive newPhone string?)
     phone = newPhone
 
 projection Card
   id Person.Id
   person Person.Id?
-  @personal(person) phone string?
+  @sensitive(person) phone string?
 `
 
 func init() {
@@ -174,17 +174,17 @@ func TestCheckPersonal(t *testing.T) {
 		want string
 	}{
 		{"stores:\n  main: { type: secure }\n", false,
-			"engine.yaml: error C0007: the models have personal data, but crypto.kms is not set: the store cannot write it\n" +
-				"engine.yaml: warning C0009: crypto.forget_log is not set: restoring the main database from a backup brings forgotten subjects back (reasonrd pii replay)"},
+			"engine.yaml: error C0007: the models have sensitive data, but crypto.kms is not set: the store cannot write it\n" +
+				"engine.yaml: warning C0009: crypto.forget_log is not set: restoring the main database from a backup brings forgotten subjects back (reasonrd sensitive replay)"},
 		{"stores:\n  main: { type: secure }\n", true, ""},
 		{"stores:\n  main: { type: secure }\ncrypto:\n  kms: { type: memory }\n  forget_log: main\n", false,
 			"engine.yaml:5: warning C0009: the forget journal is in the main store \"main\": a backup of the main database brings back both the forgotten subjects and a journal without them"},
 		{"stores:\n  main: { type: secure }\n  views: { type: plain }\n  audit: { type: plain }\n  other: { type: unknown }\n" +
 			"state: main\nprojections:\n  Card: views\nevents: other\ncrypto:\n  kms: { type: memory }\n  forget_log: audit\n", false,
-			"engine.yaml:8: error C0008: projection Card: store \"views\" (type: plain) does not encrypt personal data"},
+			"engine.yaml:8: error C0008: projection Card: store \"views\" (type: plain) does not encrypt sensitive data"},
 		{"stores:\n  main: { type: plain }\n  audit: { type: plain }\nstate: main\nevents: audit\ncrypto:\n  kms: { type: memory }\n  forget_log: audit\n", false,
-			"engine.yaml:4: error C0008: state: store \"main\" (type: plain) does not encrypt personal data\n" +
-				"engine.yaml:5: error C0008: event store: store \"audit\" (type: plain) does not encrypt personal data"},
+			"engine.yaml:4: error C0008: state: store \"main\" (type: plain) does not encrypt sensitive data\n" +
+				"engine.yaml:5: error C0008: event store: store \"audit\" (type: plain) does not encrypt sensitive data"},
 	} {
 		if got := run(c.yaml, Options{Test: c.test}); got != c.want {
 			t.Errorf("%s\ngot:\n%s\nwant:\n%s", c.yaml, got, c.want)

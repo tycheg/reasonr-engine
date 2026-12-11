@@ -20,7 +20,7 @@ type Rotated struct {
 }
 
 // Rotate rewraps the tenant keys from keys: it unwraps them with the master
-// key from and wraps them with the master key to (reasonrd pii rotate, RFC
+// key from and wraps them with the master key to (reasonrd sensitive rotate, RFC
 // §20). The tenant keys themselves do not change, so ciphertexts and the
 // caches of running instances stay valid. from and to may be the same —
 // that is how one rewraps with a new key version in the KMS (Vault

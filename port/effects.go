@@ -7,7 +7,7 @@ import (
 
 // ForgetLog is the forget journal (RFC §20.3): who was forgotten and when.
 // It is kept in a store separate from the main one: after the main
-// database is restored from a backup, reasonrd pii replay repeats the key
+// database is restored from a backup, reasonrd sensitive replay repeats the key
 // destruction from it, otherwise the backup would bring the forgotten back.
 type ForgetLog interface {
 	// Record appends entries; a repeated entry (tenant, position, subject)
