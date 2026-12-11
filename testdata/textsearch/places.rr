@@ -26,7 +26,7 @@ aggregate Place
   query(admin) Search(term string?, inCity string?) Found
     let rows = [Place]
       .where(byLabel.matches(term))
-      .filter(city: inCity)
+      .where(city == inCity?)
       .sort(label)
       .limit(20)
     return Found(count: rows.count, first: rows.first?.label ?? "")

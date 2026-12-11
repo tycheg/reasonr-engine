@@ -1,5 +1,5 @@
-# Optional search filters (compiler plan 0026): .filter(field: value) applies
-# only when the value is not none; a set or a list is in.
+# Optional search conditions (compiler plan 0041): field op value? applies
+# only when the value is not none, with any operator.
 role admin
 
 enum RideState
@@ -15,24 +15,34 @@ aggregate Ride
   city string
   state RideState
   driver string?
+  seats int
 
   index byCity(city, state, driver)
+  index bySeats(seats)
 
-  command(admin) Book(at string, by string?)
-    booked(at: at, by: by)
+  command(admin) Book(at string, by string?, places int)
+    booked(at: at, by: by, places: places)
 
   command(admin) Start()
     started()
 
-  event booked(at string, by string?)
+  event booked(at string, by string?, places int)
     city = at
     driver = by
+    seats = places
 
   event started()
     state = riding
 
   query(admin) Count(inCity string?, states set<RideState>?, by string?) Seen
     let rows = [Ride]
-      .filter(city: inCity, state: states, driver: by)
+      .where(city == inCity? && state in states? && driver == by?)
+      .limit(100)
+    return Seen(count: rows.count)
+
+  ## A range may be optional too, on either side of the field
+  query(admin) Seats(atLeast int?, atMost int?) Seen
+    let rows = [Ride]
+      .where(seats >= atLeast? && atMost? >= seats)
       .limit(100)
     return Seen(count: rows.count)

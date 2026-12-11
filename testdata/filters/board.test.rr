@@ -4,9 +4,9 @@ let r3 = new Ride.Id
 
 test "Absent filters do not restrict"
   given
-    [r1].Book(at: "Austin", by: "ann").as(admin)
-    [r2].Book(at: "Austin", by: none).as(admin)
-    [r3].Book(at: "Dallas", by: "ann").as(admin)
+    [r1].Book(at: "Austin", by: "ann", places: 1).as(admin)
+    [r2].Book(at: "Austin", by: none, places: 4).as(admin)
+    [r3].Book(at: "Dallas", by: "ann", places: 6).as(admin)
     [r2].Start().as(admin)
   then
     Ride.Count(inCity: none, states: none, by: none).as(admin).matches(count: 3)
@@ -14,3 +14,7 @@ test "Absent filters do not restrict"
     Ride.Count(inCity: "Austin", states: [booked], by: none).as(admin).matches(count: 1)
     Ride.Count(inCity: none, states: [booked, riding], by: "ann").as(admin).matches(count: 2)
     Ride.Count(inCity: "Dallas", states: [riding], by: none).as(admin).matches(count: 0)
+    Ride.Seats(atLeast: none, atMost: none).as(admin).matches(count: 3)
+    Ride.Seats(atLeast: 4, atMost: none).as(admin).matches(count: 2)
+    Ride.Seats(atLeast: none, atMost: 4).as(admin).matches(count: 2)
+    Ride.Seats(atLeast: 2, atMost: 5).as(admin).matches(count: 1)
